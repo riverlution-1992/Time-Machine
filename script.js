@@ -1,0 +1,1235 @@
+const STORAGE_KEY = "timeMachineArchiveV1";
+const COMMENT_KEY = "timeMachineCommentsV1";
+const STICKER_KEY = "timeMachineStickersV1";
+const PLACED_STICKER_KEY = "timeMachinePlacedStickersV1";
+const IMAGE_DB_NAME = "timeMachineImages";
+const IMAGE_STORE_NAME = "images";
+const IMAGE_DB_VERSION = 1;
+const PRESENCE_KEY = "tmPresenceClientsV1";
+const CHAT_KEY = "tmSenseChatV1";
+const BGM_PREF_KEY = "tmBgmEnabledV1";
+const PARTNER_BELL_TS_KEY = "tmPartnerBellTs";
+const PRESENCE_TTL_MS = 5200;
+
+const defaultStickers = [
+  "😂",
+  "🥹",
+  "❤️",
+  "😭",
+  "🤣",
+  "😍",
+  "🙏",
+  "👍",
+  "😘",
+  "🥰",
+  "🤔",
+  "😎",
+  "😡",
+  "🎉",
+  "💕",
+  "😋",
+  "😴",
+  "👀",
+  "🙈",
+  "🌹",
+];
+
+const seedTimeline = [
+  {
+    id: "seed-2022-03-14",
+    date: "2022-03-14",
+    title: "第一次一起看春天的树影",
+    description: "那天风很轻，你说以后想把每个平凡日子都记录下来。",
+    season: "spring",
+    image:
+      "https://images.unsplash.com/photo-1523712999610-f77fbcfc3843?auto=format&fit=crop&w=1600&q=80",
+    ambient: "春风和街角白噪音",
+  },
+  {
+    id: "seed-2022-08-07",
+    date: "2022-08-07",
+    title: "热浪午后，冰可乐和知了声",
+    description: "汗水和笑声黏在空气里，时间好像慢了下来。",
+    season: "summer",
+    image:
+      "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1600&q=80",
+    ambient: "夏日知了和远处车流",
+  },
+  {
+    id: "seed-2023-10-01",
+    date: "2023-10-01",
+    title: "秋天的灯光和慢慢散步",
+    description: "街灯把影子拉长，我们聊着未来像聊一部电影。",
+    season: "autumn",
+    image:
+      "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=1600&q=80",
+    ambient: "落叶和微风",
+  },
+  {
+    id: "seed-2024-01-12",
+    date: "2024-01-12",
+    title: "冬夜热红酒，笑到停不下来",
+    description: "窗外很冷，屋里很暖，世界只剩你我两个人。",
+    season: "winter",
+    image:
+      "https://images.unsplash.com/photo-1482517967863-00e15c9b44be?auto=format&fit=crop&w=1600&q=80",
+    ambient: "暖气轻响和冬夜静音",
+  },
+  {
+    id: "seed-2024-06-21",
+    date: "2024-06-21",
+    title: "雨后地铁口，伞下的拥抱",
+    description: "下过雨的城市反着光，你抬眼那一刻特别好看。",
+    season: "summer",
+    image:
+      "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1600&q=80",
+    ambient: "雨滴与地铁广播",
+  },
+  {
+    id: "seed-2025-02-14",
+    date: "2025-02-14",
+    title: "写给彼此的时间胶囊",
+    description: "把没说出口的话都交给时间，约定未来一起打开。",
+    season: "winter",
+    image:
+      "https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?auto=format&fit=crop&w=1600&q=80",
+    ambient: "房间木钟与低声对话",
+  },
+];
+
+const seasonPalettes = {
+  spring: ["#f5f6ef", "#eceee5"],
+  summer: ["#f4efe5", "#eee7dc"],
+  autumn: ["#f3ede5", "#ece2d6"],
+  winter: ["#f1f3f5", "#e9edf0"],
+};
+
+const app = document.getElementById("app");
+const introLoader = document.getElementById("introLoader");
+const photoWall = document.getElementById("photoWall");
+const stagePhotoBg = document.getElementById("stagePhotoBg");
+const dial = document.getElementById("dial");
+const dialPointer = document.querySelector(".dial-pointer");
+const dialWrap = document.getElementById("dialWrap");
+const dialTicks = document.getElementById("dialTicks");
+const dateMain = document.getElementById("dateMain");
+const statusPill = document.getElementById("statusPill");
+const storyTitle = document.getElementById("storyTitle");
+const storyDesc = document.getElementById("storyDesc");
+const lightbox = document.getElementById("lightbox");
+const lightboxImage = document.getElementById("lightboxImage");
+const lightboxCaption = document.getElementById("lightboxCaption");
+const lightboxClose = document.getElementById("lightboxClose");
+const lightboxStickers = document.getElementById("lightboxStickers");
+const photoForm = document.getElementById("photoForm");
+const photoTitle = document.getElementById("photoTitle");
+const photoDate = document.getElementById("photoDate");
+const photoImage = document.getElementById("photoImage");
+const photoDescription = document.getElementById("photoDescription");
+const photoSeason = document.getElementById("photoSeason");
+const deletePhotoButton = document.getElementById("deletePhotoButton");
+const clearStorageButton = document.getElementById("clearStorageButton");
+const commentForm = document.getElementById("commentForm");
+const commentInput = document.getElementById("commentInput");
+const commentsList = document.getElementById("commentsList");
+const stickerPalette = document.getElementById("stickerPalette");
+const photoBubbleBtn = document.getElementById("photoBubbleBtn");
+const musicBubbleBtn = document.getElementById("musicBubbleBtn");
+const senseBubbleBtn = document.getElementById("senseBubbleBtn");
+const musicBubbleHint = document.getElementById("musicBubbleHint");
+const senseBubbleHint = document.getElementById("senseBubbleHint");
+const photoBubbleDialog = document.getElementById("photoBubbleDialog");
+const photoBubbleDialogClose = document.getElementById("photoBubbleDialogClose");
+const senseChatDialog = document.getElementById("senseChatDialog");
+const senseChatDialogClose = document.getElementById("senseChatDialogClose");
+const senseChatList = document.getElementById("senseChatList");
+const senseChatForm = document.getElementById("senseChatForm");
+const senseChatInput = document.getElementById("senseChatInput");
+const bgmAudio = document.getElementById("bgmAudio");
+
+let timeline = loadTimeline();
+let commentsByPhoto = loadJson(COMMENT_KEY, {});
+let stickers = loadJson(STICKER_KEY, defaultStickers);
+let placedStickersByPhoto = loadJson(PLACED_STICKER_KEY, {});
+let maxStep = getMaxStep();
+const anglePerStep = 24;
+let currentStep = 0;
+let isDragging = false;
+let dragLastAngle = 0;
+let dragFloatingStep = 0;
+let lastStepTs = performance.now();
+let ffTimer = null;
+let isStickerMoving = false;
+let prevPresenceCount = 0;
+/** @type {BroadcastChannel | null} */
+let presenceBc = null;
+/** @type {BroadcastChannel | null} */
+let chatBc = null;
+
+const audioState = {
+  ctx: null,
+};
+
+initApp();
+
+async function initApp() {
+  timeline = await migrateTimelineImages(timeline);
+  saveTimeline();
+  renderStickers();
+  rebuildTimeline();
+  updateStep(0, true);
+  window.setTimeout(() => {
+    introLoader.classList.add("is-done");
+  }, 3100);
+  initBubblesPresenceMusicChat();
+}
+
+function loadJson(key, fallback) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key));
+    return value || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    console.error("保存失败", error);
+    window.alert("保存失败：图片可能太大，或者浏览器本地空间已满。请换一张小一点的图片再试。");
+    return false;
+  }
+}
+
+function loadTimeline() {
+  const saved = loadJson(STORAGE_KEY, null);
+  if (!Array.isArray(saved) || saved.length === 0) return [...seedTimeline];
+  return saved;
+}
+
+function saveTimeline() {
+  return saveJson(STORAGE_KEY, timeline);
+}
+
+function openImageDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(IMAGE_DB_NAME, IMAGE_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IMAGE_STORE_NAME)) {
+        db.createObjectStore(IMAGE_STORE_NAME);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function putStoredImage(id, dataUrl) {
+  const db = await openImageDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IMAGE_STORE_NAME, "readwrite");
+    tx.objectStore(IMAGE_STORE_NAME).put(dataUrl, id);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+async function getStoredImage(id) {
+  const db = await openImageDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IMAGE_STORE_NAME, "readonly");
+    const request = tx.objectStore(IMAGE_STORE_NAME).get(id);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => db.close();
+  });
+}
+
+async function deleteStoredImage(id) {
+  const db = await openImageDb();
+  return new Promise((resolve) => {
+    const tx = db.transaction(IMAGE_STORE_NAME, "readwrite");
+    tx.objectStore(IMAGE_STORE_NAME).delete(id);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      resolve();
+    };
+  });
+}
+
+function clearImageDb() {
+  return new Promise((resolve) => {
+    const request = indexedDB.deleteDatabase(IMAGE_DB_NAME);
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+}
+
+async function migrateTimelineImages(entries) {
+  let changed = false;
+  const migrated = [];
+
+  for (const entry of entries) {
+    if (typeof entry.image === "string" && entry.image.startsWith("data:image/")) {
+      const imageId = entry.imageId || `image-${entry.id}`;
+      await putStoredImage(imageId, entry.image);
+      migrated.push({ ...entry, image: `idb:${imageId}`, imageId });
+      changed = true;
+    } else {
+      migrated.push(entry);
+    }
+  }
+
+  return changed ? migrated : entries;
+}
+
+function isIndexedImage(src) {
+  return typeof src === "string" && src.startsWith("idb:");
+}
+
+function getImageId(src) {
+  return src.replace("idb:", "");
+}
+
+async function resolveImageSource(src) {
+  if (!isIndexedImage(src)) return src;
+  const stored = await getStoredImage(getImageId(src));
+  return stored || "";
+}
+
+function getMaxStep() {
+  return Math.max(0, timeline.length * 2 - 1);
+}
+
+function snapToPhotoStep(step) {
+  const rounded = Math.round(step);
+  if (rounded >= maxStep) return maxStep;
+  const nearestPhotoStep = Math.round(rounded / 2) * 2;
+  return Math.min(maxStep - (maxStep % 2), Math.max(0, nearestPhotoStep));
+}
+
+function getActiveEntry() {
+  if (currentStep % 2 === 1) return null;
+  return timeline[currentStep / 2] || null;
+}
+
+function rebuildTimeline() {
+  maxStep = getMaxStep();
+  currentStep = Math.min(currentStep, maxStep);
+  buildTicks();
+  buildCards();
+  renderScene();
+}
+
+function buildTicks() {
+  dialTicks.innerHTML = "";
+  dialWrap.setAttribute("aria-valuemax", String(maxStep));
+  for (let i = 0; i <= maxStep; i += 1) {
+    const tick = document.createElement("span");
+    tick.className = `tick ${i % 2 === 0 || i === maxStep ? "major" : ""}`;
+    tick.style.transform = `translateX(-50%) rotate(${i * anglePerStep}deg)`;
+    dialTicks.appendChild(tick);
+  }
+}
+
+function buildCards() {
+  photoWall.innerHTML = "";
+  timeline.forEach((entry) => {
+    const card = document.createElement("article");
+    card.className = "photo-card";
+    card.dataset.date = entry.date;
+    card.dataset.season = entry.season;
+    card.dataset.full = entry.image;
+    card.innerHTML = `
+      <img alt="${entry.title}" loading="lazy" />
+    `;
+    const image = card.querySelector("img");
+    setCardImageSource(image, entry);
+    card.addEventListener("click", (ev) => {
+      if (isStickerMoving || ev.target.closest(".placed-sticker")) return;
+      openLightbox(entry);
+    });
+    photoWall.appendChild(card);
+  });
+
+  const futureCard = document.createElement("div");
+  futureCard.className = "future-card";
+  futureCard.innerHTML = `
+    <h3>期待下一场冒险</h3>
+  `;
+  photoWall.appendChild(futureCard);
+}
+
+async function setCardImageSource(image, entry) {
+  image.src = await resolveImageSource(entry.image);
+}
+
+async function setStageBackground(entry) {
+  const imageSrc = await resolveImageSource(entry.image);
+  if (!imageSrc) return;
+  stagePhotoBg.style.backgroundImage = `url("${imageSrc}")`;
+  stagePhotoBg.style.opacity = "0.72";
+}
+
+function getPointerAngle(ev) {
+  const rect = dialWrap.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const dx = ev.clientX - cx;
+  const dy = ev.clientY - cy;
+  return Math.atan2(dy, dx) * (180 / Math.PI);
+}
+
+function wrapAngleDelta(delta) {
+  if (delta > 180) return delta - 360;
+  if (delta < -180) return delta + 360;
+  return delta;
+}
+
+function updateStep(nextStep, isInitial = false) {
+  const clamped = Math.min(maxStep, Math.max(0, Math.round(nextStep)));
+  if (clamped === currentStep && !isInitial) return;
+
+  const now = performance.now();
+  const deltaMs = now - lastStepTs;
+  lastStepTs = now;
+  currentStep = clamped;
+
+  dialPointer.style.transform = `rotate(${currentStep * anglePerStep}deg)`;
+  dialWrap.setAttribute("aria-valuenow", String(currentStep));
+
+  if (!isInitial) {
+    playDetentClick();
+    if ("vibrate" in navigator) navigator.vibrate(8);
+  }
+
+  if (deltaMs < 85) {
+    photoWall.classList.add("fast-forward");
+    clearTimeout(ffTimer);
+    ffTimer = setTimeout(() => photoWall.classList.remove("fast-forward"), 220);
+  }
+
+  renderScene();
+}
+
+function renderScene() {
+  const isGap = currentStep % 2 === 1;
+  const isFutureGap = currentStep === maxStep;
+  const cards = [...photoWall.querySelectorAll(".photo-card")];
+
+  app.classList.toggle("searching", isGap);
+  photoWall.classList.toggle("is-future", isFutureGap);
+
+  cards.forEach((card, index) => {
+    const cardStep = index * 2;
+    const delta = (cardStep - currentStep) / 2;
+    const absDelta = Math.abs(delta);
+    const isActive = absDelta < 0.5;
+    const z = 340 - absDelta * 220;
+    const x = delta * 230;
+    const rotateY = delta * -8;
+    const scale = isActive ? 1 : 0.82;
+    const opacity = absDelta > 1.4 ? 0 : isActive ? 1 : 0.34;
+
+    card.classList.toggle("is-active", isActive);
+    card.style.transform = `translateX(${x}px) translateZ(${z}px) rotateY(${rotateY}deg) scale(${scale})`;
+    card.style.opacity = String(opacity);
+    card.style.zIndex = String(isActive ? 10 : 1);
+    card.style.pointerEvents = isActive ? "auto" : "none";
+  });
+
+  if (!isGap) {
+    const idx = currentStep / 2;
+    const entry = timeline[idx];
+    const palette = seasonPalettes[entry.season];
+    document.documentElement.style.setProperty("--bg-a", palette[0]);
+    document.documentElement.style.setProperty("--bg-b", palette[1]);
+
+    dateMain.textContent = entry.date;
+    statusPill.textContent = `频道已锁定：${entry.date}`;
+    storyTitle.textContent = entry.title;
+    storyDesc.textContent = entry.description;
+    deletePhotoButton.disabled = timeline.length <= 1;
+    setStageBackground(entry);
+  } else {
+    dateMain.textContent = isFutureGap ? "To Be Continued..." : "搜台中...";
+    statusPill.textContent = isFutureGap ? "未来频道" : "寻找信号中";
+    storyTitle.textContent = isFutureGap ? "To Be Continued..." : "信号微弱";
+    storyDesc.textContent = isFutureGap ? "" : "还没完全对上频道，再轻轻拨动一下。";
+    deletePhotoButton.disabled = true;
+    stagePhotoBg.style.opacity = "0.34";
+  }
+
+  renderComments();
+}
+
+function renderComments() {
+  const entry = getActiveEntry();
+  if (!entry) {
+    commentsList.innerHTML = `<p class="empty-note">转到某张照片后，就可以在那一天留言。</p>`;
+    commentForm.hidden = true;
+    stickerPalette.hidden = true;
+    return;
+  }
+
+  commentForm.hidden = false;
+  stickerPalette.hidden = false;
+
+  const comments = commentsByPhoto[entry.id] || [];
+  if (comments.length === 0) {
+    commentsList.innerHTML = `<p class="empty-note">还没有评论，写下第一句悄悄话吧。</p>`;
+    return;
+  }
+
+  commentsList.innerHTML = comments
+    .map(
+      (comment) => `
+        <article class="comment-item">
+          <span>${escapeHtml(comment.text)}</span>
+          <time>${new Date(comment.createdAt).toLocaleString("zh-CN", {
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}</time>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function addComment(text) {
+  const entry = getActiveEntry();
+  if (!entry) return;
+
+  const comment = {
+    id: `comment-${Date.now()}`,
+    text,
+    createdAt: new Date().toISOString(),
+  };
+
+  commentsByPhoto[entry.id] = [...(commentsByPhoto[entry.id] || []), comment];
+  saveJson(COMMENT_KEY, commentsByPhoto);
+  renderComments();
+}
+
+function renderPlacedStickers(photoId, container) {
+  const target = container || document.querySelector(`.photo-stickers[data-photo-id="${photoId}"]`);
+  if (!target) return;
+
+  const placed = placedStickersByPhoto[photoId] || [];
+  target.innerHTML = "";
+
+  placed.forEach((sticker) => {
+    const stickerNode = document.createElement("div");
+    stickerNode.className = "placed-sticker";
+    stickerNode.style.left = `${sticker.x}%`;
+    stickerNode.style.top = `${sticker.y}%`;
+    stickerNode.dataset.id = sticker.id;
+    stickerNode.innerHTML = `
+      <span class="placed-sticker-emoji">${sticker.value}</span>
+      <button class="placed-sticker-delete" type="button" aria-label="删除表情">×</button>
+    `;
+    stickerNode.setAttribute("role", "button");
+    stickerNode.setAttribute("tabindex", "0");
+    stickerNode.setAttribute("aria-label", `图片上的表情 ${sticker.value}，可拖动`);
+    enableStickerDrag(stickerNode, photoId);
+    target.appendChild(stickerNode);
+  });
+}
+
+function addStickerToActivePhoto(value) {
+  const entry = getActiveEntry();
+  if (!entry) return;
+
+  const placed = {
+    id: `sticker-${Date.now()}`,
+    value,
+    x: 50,
+    y: 50,
+  };
+
+  placedStickersByPhoto[entry.id] = [...(placedStickersByPhoto[entry.id] || []), placed];
+  saveJson(PLACED_STICKER_KEY, placedStickersByPhoto);
+  renderPlacedStickers(entry.id, lightboxStickers);
+}
+
+function enableStickerDrag(node, photoId) {
+  const deleteButton = node.querySelector(".placed-sticker-delete");
+  deleteButton.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    removePlacedSticker(photoId, node.dataset.id);
+  });
+
+  node.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+  });
+
+  node.addEventListener("pointerdown", (ev) => {
+    const dragArea = node.closest(".lightbox-image-wrap");
+    if (!dragArea) return;
+    if (ev.target.closest(".placed-sticker-delete")) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+    node.setPointerCapture(ev.pointerId);
+    node.classList.add("is-moving");
+    isStickerMoving = true;
+
+    const moveSticker = (moveEv) => {
+      const rect = dragArea.getBoundingClientRect();
+      const x = ((moveEv.clientX - rect.left) / rect.width) * 100;
+      const y = ((moveEv.clientY - rect.top) / rect.height) * 100;
+      const clampedX = Math.min(94, Math.max(6, x));
+      const clampedY = Math.min(88, Math.max(12, y));
+
+      node.style.left = `${clampedX}%`;
+      node.style.top = `${clampedY}%`;
+      updatePlacedSticker(photoId, node.dataset.id, clampedX, clampedY);
+    };
+
+    const stopMove = (stopEv) => {
+      node.classList.remove("is-moving");
+      window.setTimeout(() => {
+        isStickerMoving = false;
+      }, 0);
+      if (node.hasPointerCapture?.(stopEv.pointerId)) {
+        node.releasePointerCapture(stopEv.pointerId);
+      }
+      node.removeEventListener("pointermove", moveSticker);
+      node.removeEventListener("pointerup", stopMove);
+      node.removeEventListener("pointercancel", stopMove);
+    };
+
+    node.addEventListener("pointermove", moveSticker);
+    node.addEventListener("pointerup", stopMove);
+    node.addEventListener("pointercancel", stopMove);
+  });
+}
+
+function removePlacedSticker(photoId, stickerId) {
+  placedStickersByPhoto[photoId] = (placedStickersByPhoto[photoId] || []).filter(
+    (sticker) => sticker.id !== stickerId,
+  );
+  saveJson(PLACED_STICKER_KEY, placedStickersByPhoto);
+  renderPlacedStickers(photoId);
+}
+
+function updatePlacedSticker(photoId, stickerId, x, y) {
+  placedStickersByPhoto[photoId] = (placedStickersByPhoto[photoId] || []).map((sticker) =>
+    sticker.id === stickerId ? { ...sticker, x, y } : sticker,
+  );
+  saveJson(PLACED_STICKER_KEY, placedStickersByPhoto);
+}
+
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, (char) => {
+    const map = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;",
+    };
+    return map[char];
+  });
+}
+
+function ensureAudioContext() {
+  if (!audioState.ctx) {
+    audioState.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioState.ctx.state === "suspended") {
+    audioState.ctx.resume();
+  }
+}
+
+function playDetentClick() {
+  try {
+    ensureAudioContext();
+    const ctx = audioState.ctx;
+    const t0 = ctx.currentTime;
+    createBubblePop(ctx, t0, 420, 1180, 0.09, 0.075);
+    createBubblePop(ctx, t0 + 0.052, 620, 1500, 0.055, 0.042);
+  } catch {
+    // 浏览器限制音频时静默失败，交互不受影响。
+  }
+}
+
+function createBubblePop(ctx, startTime, fromFrequency, toFrequency, duration, volume) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const filter = ctx.createBiquadFilter();
+
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(fromFrequency, startTime);
+  osc.frequency.exponentialRampToValueAtTime(toFrequency, startTime + duration * 0.42);
+  osc.frequency.exponentialRampToValueAtTime(toFrequency * 0.72, startTime + duration);
+
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(1200, startTime);
+  filter.Q.setValueAtTime(8, startTime);
+
+  gain.gain.setValueAtTime(0.0001, startTime);
+  gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.003);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+  osc.connect(filter).connect(gain).connect(ctx.destination);
+  osc.start(startTime);
+  osc.stop(startTime + duration + 0.004);
+}
+
+function playBellChime() {
+  try {
+    ensureAudioContext();
+    const ctx = audioState.ctx;
+    const t0 = ctx.currentTime + 0.02;
+    const base = 698.46;
+    const ratios = [1, 1.2599, 1.4983];
+    ratios.forEach((ratio, index) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = base * ratio;
+      const start = t0 + index * 0.032;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.13, start + 0.028);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 1.05);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 1.2);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+function maybePlayPartnerBell() {
+  try {
+    const now = Date.now();
+    const last = Number(localStorage.getItem(PARTNER_BELL_TS_KEY) || "0");
+    if (now - last < 1400) return;
+    localStorage.setItem(PARTNER_BELL_TS_KEY, String(now));
+  } catch {
+    // ignore
+  }
+  playBellChime();
+}
+
+function getPresenceClientId() {
+  let id = sessionStorage.getItem("tmPresenceClient");
+  if (!id) {
+    id = `p-${Math.random().toString(36).slice(2, 11)}`;
+    sessionStorage.setItem("tmPresenceClient", id);
+  }
+  return id;
+}
+
+function readPresenceClients() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRESENCE_KEY));
+    return raw?.clients && typeof raw.clients === "object" ? { ...raw.clients } : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePresenceClients(clients) {
+  try {
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ clients }));
+  } catch {
+    // ignore quota
+  }
+}
+
+function touchPresence() {
+  const now = Date.now();
+  const clients = readPresenceClients();
+  Object.keys(clients).forEach((id) => {
+    if (now - clients[id] > PRESENCE_TTL_MS) delete clients[id];
+  });
+  clients[getPresenceClientId()] = now;
+  writePresenceClients(clients);
+  try {
+    presenceBc?.postMessage({ type: "touch" });
+  } catch {
+    // ignore
+  }
+}
+
+function countFreshPresenceClients() {
+  const now = Date.now();
+  const clients = readPresenceClients();
+  return Object.keys(clients).filter((id) => now - clients[id] <= PRESENCE_TTL_MS).length;
+}
+
+function evaluatePresence() {
+  const n = countFreshPresenceClients();
+  if (n >= 2 && prevPresenceCount < 2) {
+    maybePlayPartnerBell();
+  }
+  prevPresenceCount = n;
+  senseBubbleBtn.classList.toggle("is-linked", n >= 2);
+  if (senseBubbleHint) {
+    senseBubbleHint.textContent =
+      n >= 2 ? "感应同步中～对方也在线上 ✨" : "两个人同时在线时会闪亮 · 点进「超感应」聊天";
+  }
+}
+
+function loadSenseChat() {
+  const data = loadJson(CHAT_KEY, []);
+  return Array.isArray(data) ? data : [];
+}
+
+function saveSenseChat(messages) {
+  saveJson(CHAT_KEY, messages.slice(-120));
+}
+
+function renderSenseChat(messages) {
+  senseChatList.innerHTML = "";
+  if (!messages.length) {
+    senseChatList.innerHTML = `<p class="sense-chat-empty">还没有留言，先发一句试探电波吧～</p>`;
+    return;
+  }
+  const myId = getPresenceClientId();
+  messages.forEach((msg) => {
+    const div = document.createElement("div");
+    div.className = `sense-chat-msg ${msg.clientId === myId ? "is-self" : ""}`;
+    const who = document.createElement("span");
+    who.className = "sense-chat-who";
+    who.textContent = msg.clientId === myId ? "你" : "Ta";
+    div.appendChild(who);
+    const text = document.createElement("span");
+    text.textContent = msg.text;
+    div.appendChild(text);
+    const timeEl = document.createElement("time");
+    timeEl.dateTime = new Date(msg.ts).toISOString();
+    timeEl.textContent = new Date(msg.ts).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    div.appendChild(timeEl);
+    senseChatList.appendChild(div);
+  });
+  senseChatList.scrollTop = senseChatList.scrollHeight;
+}
+
+function appendSenseChatMessage(text) {
+  const messages = loadSenseChat();
+  messages.push({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    clientId: getPresenceClientId(),
+    text,
+    ts: Date.now(),
+  });
+  saveSenseChat(messages);
+  try {
+    chatBc?.postMessage({ type: "sync", messages });
+  } catch {
+    // ignore
+  }
+  renderSenseChat(messages);
+}
+
+function syncMusicBubbleUi() {
+  const on = localStorage.getItem(BGM_PREF_KEY) === "1";
+  musicBubbleBtn.classList.toggle("is-on", on);
+  musicBubbleBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  musicBubbleHint.textContent = on ? "配乐轻轻播放中～（再点可关掉）" : "轻柔配乐 · 点一下开关～";
+}
+
+function initBubblesPresenceMusicChat() {
+  syncMusicBubbleUi();
+  bgmAudio.volume = 0.32;
+  if (localStorage.getItem(BGM_PREF_KEY) === "1") {
+    bgmAudio.play().catch(() => {});
+  }
+
+  photoBubbleBtn.addEventListener("click", () => {
+    if (typeof photoBubbleDialog.showModal === "function") {
+      photoBubbleDialog.showModal();
+    } else {
+      photoBubbleDialog.setAttribute("open", "");
+    }
+  });
+  photoBubbleDialogClose.addEventListener("click", () => photoBubbleDialog.close());
+  photoBubbleDialog.addEventListener("click", (ev) => {
+    if (ev.target === photoBubbleDialog) photoBubbleDialog.close();
+  });
+
+  musicBubbleBtn.addEventListener("click", () => {
+    ensureAudioContext();
+    const nextOn = localStorage.getItem(BGM_PREF_KEY) !== "1";
+    localStorage.setItem(BGM_PREF_KEY, nextOn ? "1" : "0");
+    syncMusicBubbleUi();
+    if (nextOn) {
+      bgmAudio
+        .play()
+        .catch(() =>
+          window.alert("暂时无法播放配乐：请检查浏览器是否静音，或稍后在交互后再试。"),
+        );
+    } else {
+      bgmAudio.pause();
+    }
+  });
+
+  senseBubbleBtn.addEventListener("click", () => {
+    renderSenseChat(loadSenseChat());
+    if (typeof senseChatDialog.showModal === "function") {
+      senseChatDialog.showModal();
+    } else {
+      senseChatDialog.setAttribute("open", "");
+    }
+    senseChatInput.focus();
+  });
+  senseChatDialogClose.addEventListener("click", () => senseChatDialog.close());
+  senseChatDialog.addEventListener("click", (ev) => {
+    if (ev.target === senseChatDialog) senseChatDialog.close();
+  });
+
+  senseChatForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const text = senseChatInput.value.trim();
+    if (!text) return;
+    appendSenseChatMessage(text);
+    senseChatInput.value = "";
+  });
+
+  try {
+    presenceBc = new BroadcastChannel("tm-presence");
+    presenceBc.onmessage = () => evaluatePresence();
+  } catch {
+    presenceBc = null;
+  }
+
+  try {
+    chatBc = new BroadcastChannel("tm-sense-chat");
+    chatBc.onmessage = (ev) => {
+      if (ev.data?.type === "sync" && Array.isArray(ev.data.messages)) {
+        try {
+          localStorage.setItem(CHAT_KEY, JSON.stringify(ev.data.messages.slice(-120)));
+        } catch {
+          // ignore
+        }
+        renderSenseChat(ev.data.messages);
+      }
+    };
+  } catch {
+    chatBc = null;
+  }
+
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === PRESENCE_KEY) evaluatePresence();
+    if (ev.key === CHAT_KEY && ev.newValue) {
+      try {
+        const parsed = JSON.parse(ev.newValue);
+        if (Array.isArray(parsed) && senseChatDialog.open) renderSenseChat(parsed);
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      touchPresence();
+      evaluatePresence();
+    }
+  });
+
+  touchPresence();
+  evaluatePresence();
+  window.setInterval(() => {
+    touchPresence();
+    evaluatePresence();
+  }, 2000);
+}
+
+async function openLightbox(entry) {
+  lightboxImage.src = await resolveImageSource(entry.image);
+  lightboxCaption.textContent = `${entry.date} · ${entry.title}`;
+  lightboxStickers.dataset.photoId = entry.id;
+  renderPlacedStickers(entry.id, lightboxStickers);
+  lightbox.classList.add("open");
+  lightbox.setAttribute("aria-hidden", "false");
+  renderComments();
+  renderStickers();
+}
+
+function closeLightbox() {
+  lightbox.classList.remove("open");
+  lightbox.setAttribute("aria-hidden", "true");
+}
+
+function renderStickers() {
+  stickerPalette.innerHTML = "";
+  stickerPalette.classList.remove("is-admin");
+
+  stickers.forEach((sticker, index) => {
+    const button = document.createElement("button");
+    button.className = "sticker-button";
+    button.type = "button";
+    button.textContent = sticker;
+    button.draggable = true;
+    button.dataset.index = String(index);
+    button.setAttribute("aria-label", `发送表情 ${sticker}`);
+
+    button.addEventListener("click", () => {
+      addStickerToActivePhoto(sticker);
+    });
+
+    button.addEventListener("dragstart", (ev) => {
+      ev.dataTransfer.setData("text/plain", String(index));
+      button.classList.add("dragging");
+    });
+
+    button.addEventListener("dragend", () => {
+      button.classList.remove("dragging");
+    });
+
+    button.addEventListener("dragover", (ev) => {
+      ev.preventDefault();
+    });
+
+    button.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      const from = Number(ev.dataTransfer.getData("text/plain"));
+      const to = Number(button.dataset.index);
+      if (Number.isNaN(from) || Number.isNaN(to) || from === to) return;
+      const next = [...stickers];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      stickers = next;
+      saveJson(STICKER_KEY, stickers);
+      renderStickers();
+    });
+
+    stickerPalette.appendChild(button);
+  });
+}
+
+photoForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const file = photoImage.files?.[0];
+  if (!file) {
+    window.alert("请先选择一张本地图片。");
+    return;
+  }
+
+  let imageData;
+  try {
+    imageData = await readAndCompressImage(file);
+  } catch (error) {
+    console.error("读取图片失败", error);
+    window.alert("读取图片失败，请换一张图片试试。");
+    return;
+  }
+
+  const entryId = `photo-${Date.now()}`;
+  const imageId = `image-${entryId}`;
+  try {
+    await putStoredImage(imageId, imageData);
+  } catch (error) {
+    console.error("保存图片失败", error);
+    window.alert("保存图片失败。请先点「清理本地存储」，或者换一张小一点的图片。");
+    return;
+  }
+
+  const entry = {
+    id: entryId,
+    title: photoTitle.value.trim(),
+    date: photoDate.value,
+    description: photoDescription.value.trim(),
+    season: photoSeason.value,
+    image: `idb:${imageId}`,
+    imageId,
+    ambient: "你们当时的声音",
+  };
+
+  const previousTimeline = timeline;
+  timeline = [...timeline, entry].sort((a, b) => a.date.localeCompare(b.date));
+  if (!saveTimeline()) {
+    timeline = previousTimeline;
+    return;
+  }
+  photoForm.reset();
+
+  const nextIndex = timeline.findIndex((item) => item.id === entry.id);
+  currentStep = nextIndex * 2;
+  rebuildTimeline();
+  updateStep(currentStep, true);
+});
+
+function readAndCompressImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("请选择图片文件"));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSize = 900;
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.68));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+deletePhotoButton.addEventListener("click", () => {
+  const entry = getActiveEntry();
+  if (!entry) {
+    window.alert("请先把拨盘转到一张具体照片上，再删除。");
+    return;
+  }
+  if (timeline.length <= 1) {
+    window.alert("至少要保留一张照片。");
+    return;
+  }
+
+  const shouldDelete = window.confirm(`确定删除「${entry.title}」吗？评论也会一起删除。`);
+  if (!shouldDelete) return;
+
+  if (entry.imageId) {
+    deleteStoredImage(entry.imageId);
+  } else if (isIndexedImage(entry.image)) {
+    deleteStoredImage(getImageId(entry.image));
+  }
+  timeline = timeline.filter((item) => item.id !== entry.id);
+  delete commentsByPhoto[entry.id];
+  delete placedStickersByPhoto[entry.id];
+  if (!saveTimeline()) return;
+  saveJson(COMMENT_KEY, commentsByPhoto);
+  saveJson(PLACED_STICKER_KEY, placedStickersByPhoto);
+
+  currentStep = Math.min(currentStep, getMaxStep());
+  if (currentStep % 2 === 1) currentStep -= 1;
+  rebuildTimeline();
+  updateStep(currentStep, true);
+});
+
+clearStorageButton.addEventListener("click", async () => {
+  const shouldClear = window.confirm(
+    "确定清理本地存储吗？这会删除你本地上传的照片、评论和图片上的表情，恢复到示例数据。",
+  );
+  if (!shouldClear) return;
+
+  [
+    STORAGE_KEY,
+    COMMENT_KEY,
+    STICKER_KEY,
+    PLACED_STICKER_KEY,
+    PRESENCE_KEY,
+    CHAT_KEY,
+    BGM_PREF_KEY,
+    PARTNER_BELL_TS_KEY,
+    "timeMachineArchiveV1",
+    "timeMachineCommentsV1",
+    "timeMachineStickersV1",
+    "timeMachinePlacedStickersV1",
+  ].forEach((key) => localStorage.removeItem(key));
+  await clearImageDb();
+
+  timeline = [...seedTimeline];
+  commentsByPhoto = {};
+  stickers = [...defaultStickers];
+  placedStickersByPhoto = {};
+  currentStep = 0;
+  renderStickers();
+  rebuildTimeline();
+  updateStep(0, true);
+  syncMusicBubbleUi();
+  bgmAudio.pause();
+  touchPresence();
+  evaluatePresence();
+  window.alert("已清理本地存储。现在可以重新上传图片。");
+});
+
+commentForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const text = commentInput.value.trim();
+  if (!text) return;
+  addComment(text);
+  commentInput.value = "";
+});
+
+dialWrap.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const direction = ev.deltaY > 0 ? 1 : -1;
+  updateStep(snapToPhotoStep(currentStep + direction * 2));
+});
+
+dialWrap.addEventListener("pointerdown", (ev) => {
+  isDragging = true;
+  dialWrap.setPointerCapture(ev.pointerId);
+  dragLastAngle = getPointerAngle(ev);
+  dragFloatingStep = currentStep;
+  ensureAudioContext();
+});
+
+dialWrap.addEventListener("pointermove", (ev) => {
+  if (!isDragging) return;
+  const angleNow = getPointerAngle(ev);
+  const deltaDeg = wrapAngleDelta(angleNow - dragLastAngle);
+  dragFloatingStep += deltaDeg / anglePerStep;
+  dragLastAngle = angleNow;
+  updateStep(dragFloatingStep);
+});
+
+dialWrap.addEventListener("pointerup", (ev) => {
+  isDragging = false;
+  dialWrap.releasePointerCapture(ev.pointerId);
+  updateStep(snapToPhotoStep(currentStep));
+});
+
+dialWrap.addEventListener("pointercancel", (ev) => {
+  isDragging = false;
+  dialWrap.releasePointerCapture(ev.pointerId);
+  updateStep(snapToPhotoStep(currentStep));
+});
+
+dialWrap.addEventListener("keydown", (ev) => {
+  if (ev.key === "ArrowUp" || ev.key === "ArrowRight") {
+    updateStep(snapToPhotoStep(currentStep + 2));
+  } else if (ev.key === "ArrowDown" || ev.key === "ArrowLeft") {
+    updateStep(snapToPhotoStep(currentStep - 2));
+  }
+});
+
+lightboxClose.addEventListener("click", closeLightbox);
+lightbox.addEventListener("click", (ev) => {
+  if (ev.target === lightbox) closeLightbox();
+});
+window.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") closeLightbox();
+});

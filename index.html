@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>我们的时间电台</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="preload"
+      as="image"
+      href="https://upload.wikimedia.org/wikipedia/commons/1/16/Milky_Way_galaxy.jpg"
+    />
+    <link rel="preload" href="./assets/bgm.mp3" as="audio" type="audio/mpeg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="intro-loader" id="introLoader" aria-label="网页加载动画">
+      <div class="pocket-watch" aria-hidden="true">
+        <img
+          class="watch-image"
+          src="https://upload.wikimedia.org/wikipedia/commons/5/53/Pocket_watch.svg"
+          alt=""
+        />
+        <span class="watch-hand"></span>
+        <span class="watch-center"></span>
+      </div>
+      <p class="intro-copy">正在拨回我们的时间...</p>
+    </div>
+
+    <div class="app" id="app">
+      <div class="noise-overlay" aria-hidden="true"></div>
+      <main class="stage" aria-live="polite">
+        <div class="stage-photo-bg" id="stagePhotoBg" aria-hidden="true"></div>
+        <header class="story-header">
+          <h2 class="story-title" id="storyTitle">我们的时光机</h2>
+          <p class="story-desc" id="storyDesc">
+            每一次拨动，都是一次回到当时的心跳。
+          </p>
+        </header>
+        <section class="photo-wall" id="photoWall"></section>
+        <div class="status-pill" id="statusPill">锁定频道中...</div>
+      </main>
+
+      <aside class="dial-panel">
+        <p class="hint">滚轮或拖拽旋钮，调到你们的时光频道</p>
+        <div
+          class="dial-wrap"
+          id="dialWrap"
+          role="slider"
+          aria-label="时间拨盘"
+          aria-valuemin="0"
+          aria-valuemax="0"
+          aria-valuenow="0"
+          tabindex="0"
+        >
+          <div class="dial-ticks" id="dialTicks"></div>
+          <div class="dial" id="dial">
+            <span class="dial-core"></span>
+            <span class="dial-pointer"></span>
+          </div>
+          <span class="dial-title" aria-hidden="true">时光机</span>
+        </div>
+        <div class="date-info">
+          <p class="date-main" id="dateMain">--</p>
+        </div>
+
+        <section class="bubble-strip" aria-label="魔法泡泡">
+          <div class="bubble-row">
+            <button
+              type="button"
+              class="magic-bubble magic-bubble--photo"
+              id="photoBubbleBtn"
+              aria-haspopup="dialog"
+              aria-controls="photoBubbleDialog"
+            >
+              <span class="magic-bubble__breathe" aria-hidden="true">
+                <span class="magic-bubble__body"></span>
+                <span class="magic-bubble__ripple"></span>
+                <span class="magic-bubble__ripple"></span>
+                <span class="magic-bubble__ripple"></span>
+              </span>
+              <span class="magic-bubble__glyph" aria-hidden="true">✎</span>
+            </button>
+            <div class="bubble-caption">
+              <span class="bubble-caption__title">照片泡泡</span>
+              <span class="bubble-caption__hint">点泡泡新增 / 删除相册回忆～</span>
+            </div>
+          </div>
+
+          <div class="bubble-row">
+            <button
+              type="button"
+              class="magic-bubble magic-bubble--music"
+              id="musicBubbleBtn"
+              aria-pressed="false"
+              aria-label="背景音乐开关"
+            >
+              <span class="magic-bubble__breathe" aria-hidden="true">
+                <span class="magic-bubble__body"></span>
+                <span class="magic-bubble__ripple"></span>
+                <span class="magic-bubble__ripple"></span>
+                <span class="magic-bubble__ripple"></span>
+              </span>
+              <span class="magic-bubble__glyph" aria-hidden="true">♪</span>
+            </button>
+            <div class="bubble-caption">
+              <span class="bubble-caption__title">音乐泡泡</span>
+              <span class="bubble-caption__hint" id="musicBubbleHint">轻柔配乐 · 点一下开关～</span>
+            </div>
+          </div>
+
+          <div class="bubble-row">
+            <button
+              type="button"
+              class="magic-bubble magic-bubble--sense"
+              id="senseBubbleBtn"
+              aria-haspopup="dialog"
+              aria-controls="senseChatDialog"
+            >
+              <span class="magic-bubble__breathe" aria-hidden="true">
+                <span class="magic-bubble__body"></span>
+                <span class="magic-bubble__ripple"></span>
+                <span class="magic-bubble__ripple"></span>
+                <span class="magic-bubble__ripple"></span>
+              </span>
+              <span class="magic-bubble__glyph" aria-hidden="true">✦</span>
+            </button>
+            <div class="bubble-caption">
+              <span class="bubble-caption__title">感应泡泡</span>
+              <span class="bubble-caption__hint" id="senseBubbleHint"
+                >两个人同时在线时会闪亮 · 点进「超感应」聊天</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <audio id="bgmAudio" loop preload="metadata">
+      <source src="./assets/bgm.mp3" type="audio/mpeg" />
+    </audio>
+
+    <dialog class="bubble-dialog photo-bubble-dialog" id="photoBubbleDialog">
+      <div class="bubble-dialog-head">
+        <h3 class="bubble-dialog-title">照片泡泡</h3>
+        <button type="button" class="bubble-dialog-close" id="photoBubbleDialogClose" aria-label="关闭">
+          ×
+        </button>
+      </div>
+      <div class="bubble-dialog-body">
+        <form class="photo-form" id="photoForm">
+          <input id="photoTitle" type="text" placeholder="主题" required />
+          <input id="photoDate" type="date" required />
+          <input id="photoImage" type="file" accept="image/*" required />
+          <textarea id="photoDescription" placeholder="描述" rows="3" required></textarea>
+          <select id="photoSeason" required>
+            <option value="spring">春天</option>
+            <option value="summer">夏天</option>
+            <option value="autumn">秋天</option>
+            <option value="winter">冬天</option>
+          </select>
+          <button type="submit">添加图片</button>
+        </form>
+        <button class="danger-button" id="deletePhotoButton" type="button">删除当前图片</button>
+        <button class="danger-button" id="clearStorageButton" type="button">清理本地存储</button>
+      </div>
+    </dialog>
+
+    <dialog class="bubble-dialog sense-chat-dialog" id="senseChatDialog">
+      <div class="bubble-dialog-head sense-chat-head">
+        <div>
+          <h3 class="bubble-dialog-title">超感应</h3>
+          <p class="sense-chat-tagline">实时悄悄话（同一浏览器开两个标签即可试用）</p>
+        </div>
+        <button type="button" class="bubble-dialog-close" id="senseChatDialogClose" aria-label="关闭">
+          ×
+        </button>
+      </div>
+      <div class="bubble-dialog-body sense-chat-body">
+        <div class="sense-chat-list" id="senseChatList"></div>
+        <form class="sense-chat-form" id="senseChatForm">
+          <input
+            id="senseChatInput"
+            type="text"
+            maxlength="500"
+            placeholder="发送一句心跳…"
+            autocomplete="off"
+          />
+          <button type="submit">发送</button>
+        </form>
+      </div>
+    </dialog>
+
+    <div class="lightbox" id="lightbox" aria-hidden="true">
+      <button class="lightbox-close" id="lightboxClose" aria-label="关闭全景图">
+        ×
+      </button>
+      <div class="lightbox-content">
+        <figure class="lightbox-figure">
+          <div class="lightbox-image-wrap" id="lightboxImageWrap">
+            <img class="lightbox-image" id="lightboxImage" alt="全景图片预览" />
+            <div class="photo-stickers lightbox-stickers" id="lightboxStickers"></div>
+          </div>
+          <figcaption class="lightbox-caption" id="lightboxCaption"></figcaption>
+        </figure>
+
+        <section class="comments-panel">
+          <div class="panel-title-row">
+            <h2>评论</h2>
+          </div>
+          <div class="comments-list" id="commentsList"></div>
+          <form class="comment-form" id="commentForm">
+            <input id="commentInput" type="text" placeholder="写一句话..." required />
+            <button type="submit">发送</button>
+          </form>
+          <div class="sticker-palette" id="stickerPalette" aria-label="表情包"></div>
+        </section>
+      </div>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
