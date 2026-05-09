@@ -10,6 +10,27 @@ const CHAT_KEY = "tmSenseChatV1";
 const BGM_PREF_KEY = "tmBgmEnabledV1";
 const PARTNER_BELL_TS_KEY = "tmPartnerBellTs";
 const PRESENCE_TTL_MS = 5200;
+const SESSION_AUTH_KEY = "tmSessionAuthV1";
+const BGM_TRACK_IDX_KEY = "tmBgmTrackIdxV1";
+
+/** 前端静态口令仅供俩人自用；勿当作真正安全认证。 */
+const LOGIN_ACCOUNTS = [
+  { user: "77", pass: "000922" },
+  { user: "lus", pass: "921015" },
+];
+
+/** 相邻两张照片在拨盘上相隔 360°/15；中间仍为「搜台」空隙半步，故每步角度再除以 2 */
+const PHOTOS_PER_REVOLUTION = 15;
+const anglePerStep = (360 / PHOTOS_PER_REVOLUTION / 2);
+
+/** 配乐：Kevin MacLeod（incompetech.com），站点注明署名即可，详见 incompetech 许可说明 */
+const BGM_TRACKS = [
+  { src: "./assets/bgm.mp3", label: "流光轻声 · 一" },
+  { src: "./assets/bgm2.mp3", label: "迷雾钢琴 · 二" },
+  { src: "./assets/bgm3.mp3", label: "浮城缓拍 · 三" },
+  { src: "./assets/bgm4.mp3", label: "冰河漫步 · 四" },
+  { src: "./assets/bgm5.mp3", label: "安然旋律 · 五" },
+];
 
 const defaultStickers = [
   "😂",
@@ -146,13 +167,17 @@ const senseChatList = document.getElementById("senseChatList");
 const senseChatForm = document.getElementById("senseChatForm");
 const senseChatInput = document.getElementById("senseChatInput");
 const bgmAudio = document.getElementById("bgmAudio");
+const introLoginForm = document.getElementById("introLoginForm");
+const introUser = document.getElementById("introUser");
+const introPass = document.getElementById("introPass");
+const introLoginError = document.getElementById("introLoginError");
+const musicNextBtn = document.getElementById("musicNextBtn");
 
 let timeline = loadTimeline();
 let commentsByPhoto = loadJson(COMMENT_KEY, {});
 let stickers = loadJson(STICKER_KEY, defaultStickers);
 let placedStickersByPhoto = loadJson(PLACED_STICKER_KEY, {});
 let maxStep = getMaxStep();
-const anglePerStep = 24;
 let currentStep = 0;
 let isDragging = false;
 let dragLastAngle = 0;
@@ -165,6 +190,7 @@ let prevPresenceCount = 0;
 let presenceBc = null;
 /** @type {BroadcastChannel | null} */
 let chatBc = null;
+let bubblesReady = false;
 
 const audioState = {
   ctx: null,
@@ -172,15 +198,62 @@ const audioState = {
 
 initApp();
 
+function getBgmTrackIndex() {
+  const raw = Number(localStorage.getItem(BGM_TRACK_IDX_KEY) || "0");
+  if (!Number.isFinite(raw)) return 0;
+  return ((Math.floor(raw) % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
+}
+
+function setBgmTrackIndex(i) {
+  const idx = ((Math.floor(i) % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
+  localStorage.setItem(BGM_TRACK_IDX_KEY, String(idx));
+}
+
+function applyBgmTrackSource(index) {
+  const idx = ((Math.floor(index) % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
+  const track = BGM_TRACKS[idx];
+  bgmAudio.pause();
+  bgmAudio.src = track.src;
+  bgmAudio.load();
+}
+
 async function initApp() {
   timeline = await migrateTimelineImages(timeline);
   saveTimeline();
   renderStickers();
   rebuildTimeline();
   updateStep(0, true);
-  window.setTimeout(() => {
+  applyBgmTrackSource(getBgmTrackIndex());
+
+  if (sessionStorage.getItem(SESSION_AUTH_KEY) === "ok") {
     introLoader.classList.add("is-done");
-  }, 3100);
+    app.classList.remove("app--locked");
+    initBubblesPresenceMusicChat();
+    return;
+  }
+
+  introLoginForm.addEventListener("submit", onIntroLoginSubmit);
+}
+
+function onIntroLoginSubmit(ev) {
+  ev.preventDefault();
+  introLoginError.hidden = true;
+  introLoginError.textContent = "";
+
+  const u = introUser.value.trim();
+  const p = introPass.value.trim();
+  const ok = LOGIN_ACCOUNTS.some((a) => a.user === u && a.pass === p);
+
+  if (!ok) {
+    introLoginError.textContent = "账号或密码不对哦～";
+    introLoginError.hidden = false;
+    return;
+  }
+
+  sessionStorage.setItem(SESSION_AUTH_KEY, "ok");
+  sessionStorage.setItem("tmLoginDisplayName", u);
+  introLoader.classList.add("is-done");
+  app.classList.remove("app--locked");
   initBubblesPresenceMusicChat();
 }
 
@@ -850,12 +923,18 @@ function appendSenseChatMessage(text) {
 
 function syncMusicBubbleUi() {
   const on = localStorage.getItem(BGM_PREF_KEY) === "1";
+  const track = BGM_TRACKS[getBgmTrackIndex()];
   musicBubbleBtn.classList.toggle("is-on", on);
   musicBubbleBtn.setAttribute("aria-pressed", on ? "true" : "false");
-  musicBubbleHint.textContent = on ? "配乐轻轻播放中～（再点可关掉）" : "轻柔配乐 · 点一下开关～";
+  musicBubbleHint.textContent = on
+    ? `播放中：${track.label}（再点泡泡暂停）`
+    : `当前：${track.label} · 点泡泡播放 / 暂停`;
 }
 
 function initBubblesPresenceMusicChat() {
+  if (bubblesReady) return;
+  bubblesReady = true;
+
   syncMusicBubbleUi();
   bgmAudio.volume = 0.32;
   if (localStorage.getItem(BGM_PREF_KEY) === "1") {
@@ -887,6 +966,19 @@ function initBubblesPresenceMusicChat() {
         );
     } else {
       bgmAudio.pause();
+    }
+  });
+
+  musicNextBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const next = getBgmTrackIndex() + 1;
+    setBgmTrackIndex(next);
+    applyBgmTrackSource(next);
+    syncMusicBubbleUi();
+    if (localStorage.getItem(BGM_PREF_KEY) === "1") {
+      bgmAudio.play().catch(() =>
+        window.alert("切换曲目失败：请稍后再试或检查网络。"),
+      );
     }
   });
 
@@ -1153,6 +1245,7 @@ clearStorageButton.addEventListener("click", async () => {
     CHAT_KEY,
     BGM_PREF_KEY,
     PARTNER_BELL_TS_KEY,
+    BGM_TRACK_IDX_KEY,
     "timeMachineArchiveV1",
     "timeMachineCommentsV1",
     "timeMachineStickersV1",
@@ -1170,6 +1263,7 @@ clearStorageButton.addEventListener("click", async () => {
   updateStep(0, true);
   syncMusicBubbleUi();
   bgmAudio.pause();
+  applyBgmTrackSource(getBgmTrackIndex());
   touchPresence();
   evaluatePresence();
   window.alert("已清理本地存储。现在可以重新上传图片。");
