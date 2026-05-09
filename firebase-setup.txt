@@ -1,0 +1,26 @@
+Firebase 云端相册 — 一次性配置说明
+================================
+
+1) 打开 https://console.firebase.google.com 新建项目（任意名称）。
+
+2) 在项目里启用：
+   - Authentication → Sign-in method → 电子邮件/密码（启用）
+   - Firestore Database → 创建数据库（测试模式可先建，随后务必改为下方规则）
+   - Storage → 开通默认存储桶
+
+3) 在 Authentication → Users → 添加用户（密码必须与加载页登录一致）：
+   - 电子邮件：coupletm77@timemachine.invalid   密码：000922   （对应用户名 77）
+   - 电子邮件：coupletmlus@timemachine.invalid   密码：921015   （对应用户名 lus）
+
+4) 复制「项目设置 → 常规 → 你的应用」里的 Web 配置，粘贴进本站 firebase-config.js，
+   替换 YOUR_* 占位符（可把 firebase-config.example.js 当作模板）。
+
+5) Firestore：规则编辑器粘贴 firebase-rules.firestore 文件内容并发布。
+   Storage：粘贴 firebase-rules.storage 并发布。
+
+6) Authentication → 设置 → 授权网域：添加你的网页域名，例如
+   riverlution-1992.github.io
+
+7) 部署：连同 firebase-config.js 一起 push；两台电脑用同一套配置即可实时同步。
+
+首张图上传后，Firestore 若提示建立索引，按控制台给出的链接点一下创建即可。

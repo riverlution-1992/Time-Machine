@@ -173,7 +173,9 @@ const introPass = document.getElementById("introPass");
 const introLoginError = document.getElementById("introLoginError");
 const musicNextBtn = document.getElementById("musicNextBtn");
 
-let timeline = loadTimeline();
+const useCloudSync = typeof tmCloud !== "undefined" && tmCloud.boot();
+
+let timeline = useCloudSync ? [] : loadTimeline();
 let commentsByPhoto = loadJson(COMMENT_KEY, {});
 let stickers = loadJson(STICKER_KEY, defaultStickers);
 let placedStickersByPhoto = loadJson(PLACED_STICKER_KEY, {});
@@ -191,6 +193,10 @@ let presenceBc = null;
 /** @type {BroadcastChannel | null} */
 let chatBc = null;
 let bubblesReady = false;
+/** @type {string | null} */
+let pendingFocusPhotoId = null;
+/** @type {Array<{ id: string; text: string; authorLabel: string; tsMillis: number }>} */
+let cloudSenseMessages = [];
 
 const audioState = {
   ctx: null,
@@ -217,13 +223,74 @@ function applyBgmTrackSource(index) {
   bgmAudio.load();
 }
 
+function firebaseAuthErrorZh(err) {
+  const code = err?.code || "";
+  if (code === "auth/user-not-found" || code === "auth/wrong-password" || code === "auth/invalid-credential") {
+    return "账号或密码不对哦～（云端账号需在 Firebase 控制台提前创建）";
+  }
+  if (code === "auth/invalid-email") return "邮箱映射异常，请联系维护者。";
+  if (code === "auth/too-many-requests") return "尝试太频繁，请稍后再试。";
+  return err?.message || "登录失败，请稍后再试。";
+}
+
+function applyCloudAlbumSnapshot(state) {
+  const prevId = getActiveEntry()?.id;
+  timeline = state.timeline;
+  commentsByPhoto = state.commentsByPhoto;
+  placedStickersByPhoto = state.placedStickersByPhoto;
+  rebuildTimeline();
+  if (pendingFocusPhotoId) {
+    const idx = timeline.findIndex((x) => x.id === pendingFocusPhotoId);
+    if (idx >= 0) {
+      currentStep = idx * 2;
+      pendingFocusPhotoId = null;
+    }
+  } else if (prevId) {
+    const idx = timeline.findIndex((x) => x.id === prevId);
+    if (idx >= 0) currentStep = idx * 2;
+    else currentStep = Math.min(currentStep, maxStep);
+  }
+  updateStep(currentStep, true);
+}
+
+function attachCloudAlbumListener() {
+  tmCloud.subscribeAlbum(applyCloudAlbumSnapshot);
+}
+
+function finishIntroAndBindCloud() {
+  introLoader.classList.add("is-done");
+  app.classList.remove("app--locked");
+  attachCloudAlbumListener();
+  if (!bubblesReady) {
+    initBubblesPresenceMusicChat();
+  }
+}
+
 async function initApp() {
-  timeline = await migrateTimelineImages(timeline);
-  saveTimeline();
+  if (!useCloudSync) {
+    timeline = await migrateTimelineImages(timeline);
+    saveTimeline();
+  } else {
+    timeline = [];
+    commentsByPhoto = {};
+    placedStickersByPhoto = {};
+  }
+
   renderStickers();
   rebuildTimeline();
   updateStep(0, true);
   applyBgmTrackSource(getBgmTrackIndex());
+
+  if (useCloudSync) {
+    firebase.auth().onAuthStateChanged((user) => {
+      if (user) {
+        sessionStorage.setItem(SESSION_AUTH_KEY, "ok");
+        finishIntroAndBindCloud();
+      }
+    });
+    introLoginForm.addEventListener("submit", onIntroLoginSubmit);
+    return;
+  }
 
   if (sessionStorage.getItem(SESSION_AUTH_KEY) === "ok") {
     introLoader.classList.add("is-done");
@@ -235,15 +302,32 @@ async function initApp() {
   introLoginForm.addEventListener("submit", onIntroLoginSubmit);
 }
 
-function onIntroLoginSubmit(ev) {
+async function onIntroLoginSubmit(ev) {
   ev.preventDefault();
   introLoginError.hidden = true;
   introLoginError.textContent = "";
 
   const u = introUser.value.trim();
   const p = introPass.value.trim();
-  const ok = LOGIN_ACCOUNTS.some((a) => a.user === u && a.pass === p);
 
+  if (useCloudSync) {
+    const email = tmCloud.mapIntroUserToEmail(u);
+    if (!email) {
+      introLoginError.textContent = "用户名只能是 77 或 lus。";
+      introLoginError.hidden = false;
+      return;
+    }
+    try {
+      sessionStorage.setItem("tmLoginDisplayName", u.trim());
+      await tmCloud.signInEmailPassword(email, p);
+    } catch (err) {
+      introLoginError.textContent = firebaseAuthErrorZh(err);
+      introLoginError.hidden = false;
+    }
+    return;
+  }
+
+  const ok = LOGIN_ACCOUNTS.some((a) => a.user === u && a.pass === p);
   if (!ok) {
     introLoginError.textContent = "账号或密码不对哦～";
     introLoginError.hidden = false;
@@ -379,7 +463,27 @@ function getImageId(src) {
   return src.replace("idb:", "");
 }
 
-async function resolveImageSource(src) {
+async function resolveImageSource(entryOrSrc) {
+  if (entryOrSrc == null) return "";
+
+  if (typeof entryOrSrc === "string") {
+    const src = entryOrSrc;
+    if (!isIndexedImage(src)) return src;
+    const stored = await getStoredImage(getImageId(src));
+    return stored || "";
+  }
+
+  const entry = entryOrSrc;
+  if (entry.storagePath && useCloudSync && tmCloud.enabled) {
+    try {
+      return await tmCloud.getDownloadURL(entry.storagePath);
+    } catch {
+      return entry.legacyImageUrl || "";
+    }
+  }
+
+  const src = entry.image;
+  if (!src) return entry.legacyImageUrl || "";
   if (!isIndexedImage(src)) return src;
   const stored = await getStoredImage(getImageId(src));
   return stored || "";
@@ -449,11 +553,11 @@ function buildCards() {
 }
 
 async function setCardImageSource(image, entry) {
-  image.src = await resolveImageSource(entry.image);
+  image.src = await resolveImageSource(entry);
 }
 
 async function setStageBackground(entry) {
-  const imageSrc = await resolveImageSource(entry.image);
+  const imageSrc = await resolveImageSource(entry);
   if (!imageSrc) return;
   stagePhotoBg.style.backgroundImage = `url("${imageSrc}")`;
   stagePhotoBg.style.opacity = "0.72";
@@ -529,6 +633,19 @@ function renderScene() {
   if (!isGap) {
     const idx = currentStep / 2;
     const entry = timeline[idx];
+    if (!entry) {
+      dateMain.textContent = "--";
+      statusPill.textContent = useCloudSync ? "云端相册 · 等待第一张图" : "尚未就绪";
+      storyTitle.textContent = "相册还是空的";
+      storyDesc.textContent = useCloudSync
+        ? "任一方上传后，两台电脑都会立刻看到。"
+        : "先在本地添加一张照片吧。";
+      deletePhotoButton.disabled = true;
+      stagePhotoBg.style.opacity = "0.34";
+      renderComments();
+      return;
+    }
+
     const palette = seasonPalettes[entry.season];
     document.documentElement.style.setProperty("--bg-a", palette[0]);
     document.documentElement.style.setProperty("--bg-b", palette[1]);
@@ -589,6 +706,14 @@ function renderComments() {
 function addComment(text) {
   const entry = getActiveEntry();
   if (!entry) return;
+  const label = sessionStorage.getItem("tmLoginDisplayName") || "";
+
+  if (useCloudSync && tmCloud.enabled) {
+    tmCloud.appendComment(entry.id, text, label).catch((err) => {
+      window.alert(`评论发送失败：${err.message}`);
+    });
+    return;
+  }
 
   const comment = {
     id: `comment-${Date.now()}`,
@@ -629,6 +754,13 @@ function renderPlacedStickers(photoId, container) {
 function addStickerToActivePhoto(value) {
   const entry = getActiveEntry();
   if (!entry) return;
+
+  if (useCloudSync && tmCloud.enabled) {
+    tmCloud.appendSticker(entry.id, value).catch((err) => {
+      window.alert(`表情发送失败：${err.message}`);
+    });
+    return;
+  }
 
   const placed = {
     id: `sticker-${Date.now()}`,
@@ -698,6 +830,13 @@ function enableStickerDrag(node, photoId) {
 }
 
 function removePlacedSticker(photoId, stickerId) {
+  if (useCloudSync && tmCloud.enabled) {
+    tmCloud.removeSticker(photoId, stickerId).catch((err) => {
+      window.alert(`删除表情失败：${err.message}`);
+    });
+    return;
+  }
+
   placedStickersByPhoto[photoId] = (placedStickersByPhoto[photoId] || []).filter(
     (sticker) => sticker.id !== stickerId,
   );
@@ -706,6 +845,11 @@ function removePlacedSticker(photoId, stickerId) {
 }
 
 function updatePlacedSticker(photoId, stickerId, x, y) {
+  if (useCloudSync && tmCloud.enabled) {
+    tmCloud.updateStickerPosition(photoId, stickerId, x, y).catch(() => {});
+    return;
+  }
+
   placedStickersByPhoto[photoId] = (placedStickersByPhoto[photoId] || []).map((sticker) =>
     sticker.id === stickerId ? { ...sticker, x, y } : sticker,
   );
@@ -866,6 +1010,18 @@ function evaluatePresence() {
   }
 }
 
+function evaluateCloudPresence(n) {
+  if (n >= 2 && prevPresenceCount < 2) {
+    maybePlayPartnerBell();
+  }
+  prevPresenceCount = n;
+  senseBubbleBtn.classList.toggle("is-linked", n >= 2);
+  if (senseBubbleHint) {
+    senseBubbleHint.textContent =
+      n >= 2 ? "感应同步中～对方也在线上 ✨" : "两个人同时在线时会闪亮 · 点进「超感应」聊天";
+  }
+}
+
 function loadSenseChat() {
   const data = loadJson(CHAT_KEY, []);
   return Array.isArray(data) ? data : [];
@@ -881,20 +1037,36 @@ function renderSenseChat(messages) {
     senseChatList.innerHTML = `<p class="sense-chat-empty">还没有留言，先发一句试探电波吧～</p>`;
     return;
   }
-  const myId = getPresenceClientId();
+  const myLabel = sessionStorage.getItem("tmLoginDisplayName") || "";
+  const myLocalId = getPresenceClientId();
+
   messages.forEach((msg) => {
+    let isSelf = false;
+    let whoLabel = "Ta";
+    let tsMs = Date.now();
+
+    if (useCloudSync && tmCloud.enabled) {
+      isSelf = myLabel !== "" && (msg.authorLabel || "") === myLabel;
+      whoLabel = isSelf ? "你" : msg.authorLabel || "Ta";
+      tsMs = msg.tsMillis || Date.now();
+    } else {
+      isSelf = msg.clientId === myLocalId;
+      whoLabel = isSelf ? "你" : "Ta";
+      tsMs = typeof msg.ts === "number" ? msg.ts : Date.parse(msg.ts || "");
+    }
+
     const div = document.createElement("div");
-    div.className = `sense-chat-msg ${msg.clientId === myId ? "is-self" : ""}`;
+    div.className = `sense-chat-msg ${isSelf ? "is-self" : ""}`;
     const who = document.createElement("span");
     who.className = "sense-chat-who";
-    who.textContent = msg.clientId === myId ? "你" : "Ta";
+    who.textContent = whoLabel;
     div.appendChild(who);
-    const text = document.createElement("span");
-    text.textContent = msg.text;
-    div.appendChild(text);
+    const textSpan = document.createElement("span");
+    textSpan.textContent = msg.text;
+    div.appendChild(textSpan);
     const timeEl = document.createElement("time");
-    timeEl.dateTime = new Date(msg.ts).toISOString();
-    timeEl.textContent = new Date(msg.ts).toLocaleTimeString([], {
+    timeEl.dateTime = new Date(tsMs).toISOString();
+    timeEl.textContent = new Date(tsMs).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });
@@ -904,7 +1076,16 @@ function renderSenseChat(messages) {
   senseChatList.scrollTop = senseChatList.scrollHeight;
 }
 
-function appendSenseChatMessage(text) {
+async function appendSenseChatMessage(text) {
+  if (useCloudSync && tmCloud.enabled) {
+    try {
+      await tmCloud.appendSenseChatMessage(text, sessionStorage.getItem("tmLoginDisplayName") || "");
+    } catch (err) {
+      window.alert(`发送失败：${err.message}`);
+    }
+    return;
+  }
+
   const messages = loadSenseChat();
   messages.push({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
@@ -934,6 +1115,10 @@ function syncMusicBubbleUi() {
 function initBubblesPresenceMusicChat() {
   if (bubblesReady) return;
   bubblesReady = true;
+
+  if (useCloudSync && clearStorageButton) {
+    clearStorageButton.textContent = "退出登录（保留云端）";
+  }
 
   syncMusicBubbleUi();
   bgmAudio.volume = 0.32;
@@ -983,7 +1168,8 @@ function initBubblesPresenceMusicChat() {
   });
 
   senseBubbleBtn.addEventListener("click", () => {
-    renderSenseChat(loadSenseChat());
+    const msgs = useCloudSync && tmCloud.enabled ? cloudSenseMessages : loadSenseChat();
+    renderSenseChat(msgs);
     if (typeof senseChatDialog.showModal === "function") {
       senseChatDialog.showModal();
     } else {
@@ -996,66 +1182,77 @@ function initBubblesPresenceMusicChat() {
     if (ev.target === senseChatDialog) senseChatDialog.close();
   });
 
-  senseChatForm.addEventListener("submit", (ev) => {
+  senseChatForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const text = senseChatInput.value.trim();
     if (!text) return;
-    appendSenseChatMessage(text);
+    await appendSenseChatMessage(text);
     senseChatInput.value = "";
   });
 
-  try {
-    presenceBc = new BroadcastChannel("tm-presence");
-    presenceBc.onmessage = () => evaluatePresence();
-  } catch {
-    presenceBc = null;
-  }
+  if (useCloudSync && tmCloud.enabled) {
+    tmCloud.subscribeSenseChat((msgs) => {
+      cloudSenseMessages = msgs;
+      if (senseChatDialog.open) renderSenseChat(msgs);
+    });
+    tmCloud.subscribePresencePeers((n) => {
+      evaluateCloudPresence(n);
+    });
+    tmCloud.startPresenceHeartbeat();
+  } else {
+    try {
+      presenceBc = new BroadcastChannel("tm-presence");
+      presenceBc.onmessage = () => evaluatePresence();
+    } catch {
+      presenceBc = null;
+    }
 
-  try {
-    chatBc = new BroadcastChannel("tm-sense-chat");
-    chatBc.onmessage = (ev) => {
-      if (ev.data?.type === "sync" && Array.isArray(ev.data.messages)) {
+    try {
+      chatBc = new BroadcastChannel("tm-sense-chat");
+      chatBc.onmessage = (ev) => {
+        if (ev.data?.type === "sync" && Array.isArray(ev.data.messages)) {
+          try {
+            localStorage.setItem(CHAT_KEY, JSON.stringify(ev.data.messages.slice(-120)));
+          } catch {
+            // ignore
+          }
+          renderSenseChat(ev.data.messages);
+        }
+      };
+    } catch {
+      chatBc = null;
+    }
+
+    window.addEventListener("storage", (ev) => {
+      if (ev.key === PRESENCE_KEY) evaluatePresence();
+      if (ev.key === CHAT_KEY && ev.newValue) {
         try {
-          localStorage.setItem(CHAT_KEY, JSON.stringify(ev.data.messages.slice(-120)));
+          const parsed = JSON.parse(ev.newValue);
+          if (Array.isArray(parsed) && senseChatDialog.open) renderSenseChat(parsed);
         } catch {
           // ignore
         }
-        renderSenseChat(ev.data.messages);
       }
-    };
-  } catch {
-    chatBc = null;
-  }
+    });
 
-  window.addEventListener("storage", (ev) => {
-    if (ev.key === PRESENCE_KEY) evaluatePresence();
-    if (ev.key === CHAT_KEY && ev.newValue) {
-      try {
-        const parsed = JSON.parse(ev.newValue);
-        if (Array.isArray(parsed) && senseChatDialog.open) renderSenseChat(parsed);
-      } catch {
-        // ignore
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        touchPresence();
+        evaluatePresence();
       }
-    }
-  });
+    });
 
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) {
-      touchPresence();
-      evaluatePresence();
-    }
-  });
-
-  touchPresence();
-  evaluatePresence();
-  window.setInterval(() => {
     touchPresence();
     evaluatePresence();
-  }, 2000);
+    window.setInterval(() => {
+      touchPresence();
+      evaluatePresence();
+    }, 2000);
+  }
 }
 
 async function openLightbox(entry) {
-  lightboxImage.src = await resolveImageSource(entry.image);
+  lightboxImage.src = await resolveImageSource(entry);
   lightboxCaption.textContent = `${entry.date} · ${entry.title}`;
   lightboxStickers.dataset.photoId = entry.id;
   renderPlacedStickers(entry.id, lightboxStickers);
@@ -1134,6 +1331,27 @@ photoForm.addEventListener("submit", async (ev) => {
     return;
   }
 
+  if (useCloudSync && tmCloud.enabled) {
+    try {
+      pendingFocusPhotoId = await tmCloud.uploadPhoto(
+        {
+          title: photoTitle.value.trim(),
+          date: photoDate.value,
+          description: photoDescription.value.trim(),
+          season: photoSeason.value,
+          ambient: "你们当时的声音",
+        },
+        imageData,
+      );
+      photoForm.reset();
+    } catch (error) {
+      console.error("云端上传失败", error);
+      window.alert(`上传失败：${error.message}`);
+      pendingFocusPhotoId = null;
+    }
+    return;
+  }
+
   const entryId = `photo-${Date.now()}`;
   const imageId = `image-${entryId}`;
   try {
@@ -1198,7 +1416,7 @@ function readAndCompressImage(file) {
   });
 }
 
-deletePhotoButton.addEventListener("click", () => {
+deletePhotoButton.addEventListener("click", async () => {
   const entry = getActiveEntry();
   if (!entry) {
     window.alert("请先把拨盘转到一张具体照片上，再删除。");
@@ -1211,6 +1429,15 @@ deletePhotoButton.addEventListener("click", () => {
 
   const shouldDelete = window.confirm(`确定删除「${entry.title}」吗？评论也会一起删除。`);
   if (!shouldDelete) return;
+
+  if (useCloudSync && tmCloud.enabled) {
+    try {
+      await tmCloud.deletePhoto(entry);
+    } catch (error) {
+      window.alert(`删除失败：${error.message}`);
+    }
+    return;
+  }
 
   if (entry.imageId) {
     deleteStoredImage(entry.imageId);
@@ -1231,6 +1458,25 @@ deletePhotoButton.addEventListener("click", () => {
 });
 
 clearStorageButton.addEventListener("click", async () => {
+  if (useCloudSync && tmCloud.enabled) {
+    const shouldClear = window.confirm(
+      "确定退出登录吗？会清除本机的表情包排序与配乐偏好；云端相册仍保留，重新登录即可同步回来。",
+    );
+    if (!shouldClear) return;
+    tmCloud.detachAllCloudListeners();
+    [STICKER_KEY, BGM_PREF_KEY, BGM_TRACK_IDX_KEY, PARTNER_BELL_TS_KEY].forEach((key) =>
+      localStorage.removeItem(key),
+    );
+    try {
+      await firebase.auth().signOut();
+    } catch {
+      // ignore
+    }
+    sessionStorage.clear();
+    window.location.reload();
+    return;
+  }
+
   const shouldClear = window.confirm(
     "确定清理本地存储吗？这会删除你本地上传的照片、评论和图片上的表情，恢复到示例数据。",
   );
