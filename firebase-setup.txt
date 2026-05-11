@@ -1,4 +1,7 @@
-Firebase 云端相册 — 一次性配置说明
+本站相册云端同步已改用 Supabase（无需 Firebase Storage / 信用卡）。
+请参阅同目录下的 supabase-setup.txt 与同仓库内的 supabase-setup.sql。
+
+以下为 Firebase 旧说明（仅供仍在使用旧版 firebase-config 的存档仓库参考）。
 ================================
 
 1) 打开 https://console.firebase.google.com 新建项目（任意名称）。

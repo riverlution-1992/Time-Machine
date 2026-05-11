@@ -223,14 +223,21 @@ function applyBgmTrackSource(index) {
   bgmAudio.load();
 }
 
-function firebaseAuthErrorZh(err) {
-  const code = err?.code || "";
-  if (code === "auth/user-not-found" || code === "auth/wrong-password" || code === "auth/invalid-credential") {
-    return "账号或密码不对哦～（云端账号需在 Firebase 控制台提前创建）";
+function cloudAuthErrorZh(err) {
+  const msg = String(err?.message || "");
+  const code = String(err?.code || "");
+  if (
+    code === "invalid_credentials" ||
+    /invalid login credentials/i.test(msg) ||
+    code === "auth/user-not-found" ||
+    code === "auth/wrong-password" ||
+    code === "auth/invalid-credential"
+  ) {
+    return "账号或密码不对哦～（云端账号需在 Supabase 控制台提前创建）";
   }
-  if (code === "auth/invalid-email") return "邮箱映射异常，请联系维护者。";
-  if (code === "auth/too-many-requests") return "尝试太频繁，请稍后再试。";
-  return err?.message || "登录失败，请稍后再试。";
+  if (code === "auth/invalid-email" || (/invalid/i.test(msg) && /email/i.test(msg))) return "邮箱映射异常，请联系维护者。";
+  if (code === "auth/too-many-requests" || (/rate/i.test(msg) && /limit/i.test(msg))) return "尝试太频繁，请稍后再试。";
+  return msg || err?.message || "登录失败，请稍后再试。";
 }
 
 function applyCloudAlbumSnapshot(state) {
@@ -282,7 +289,7 @@ async function initApp() {
   applyBgmTrackSource(getBgmTrackIndex());
 
   if (useCloudSync) {
-    firebase.auth().onAuthStateChanged((user) => {
+    tmCloud.onAuthStateChanged((user) => {
       if (user) {
         sessionStorage.setItem(SESSION_AUTH_KEY, "ok");
         finishIntroAndBindCloud();
@@ -321,7 +328,7 @@ async function onIntroLoginSubmit(ev) {
       sessionStorage.setItem("tmLoginDisplayName", u.trim());
       await tmCloud.signInEmailPassword(email, p);
     } catch (err) {
-      introLoginError.textContent = firebaseAuthErrorZh(err);
+      introLoginError.textContent = cloudAuthErrorZh(err);
       introLoginError.hidden = false;
     }
     return;
@@ -1468,7 +1475,7 @@ clearStorageButton.addEventListener("click", async () => {
       localStorage.removeItem(key),
     );
     try {
-      await firebase.auth().signOut();
+      await tmCloud.signOut();
     } catch {
       // ignore
     }
