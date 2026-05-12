@@ -4,6 +4,7 @@
  */
 (function () {
   const BUCKET = "photos";
+  const BUCKET_AUDIO = "audio";
 
   const TM = {
     enabled: false,
@@ -14,11 +15,13 @@
     chPhotos: null,
     chChat: null,
     chPresence: null,
+    chMusic: null,
     presenceInterval: null,
     sessionPresenceId: null,
     albumPending: false,
     chatPending: false,
     presencePending: false,
+    presencePollTimer: null,
   };
 
   function cfg() {
@@ -141,6 +144,98 @@
     const { data, error } = await TM.client.storage.from(BUCKET).createSignedUrl(storagePath, 60 * 60 * 24 * 365);
     if (error) throw error;
     return data.signedUrl;
+  };
+
+  TM.fetchSharedMusicPrefs = async function () {
+    const { data, error } = await TM.client
+      .from("shared_music")
+      .select("storage_path, mime, label, updated_at")
+      .eq("singleton_key", "default")
+      .maybeSingle();
+    if (error) {
+      console.error("shared_music", error);
+      return null;
+    }
+    return data;
+  };
+
+  TM.getMusicDownloadURL = async function (storagePath) {
+    const { data, error } = await TM.client.storage.from(BUCKET_AUDIO).createSignedUrl(storagePath, 60 * 60 * 24 * 365);
+    if (error) throw error;
+    return data.signedUrl;
+  };
+
+  function audioExtFromMime(mime) {
+    const m = String(mime || "").toLowerCase();
+    if (m.includes("mpeg") || m === "audio/mp3") return "mp3";
+    if (m.includes("mp4") || m.includes("m4a")) return "m4a";
+    if (m.includes("ogg")) return "ogg";
+    if (m.includes("wav")) return "wav";
+    if (m.includes("webm")) return "webm";
+    return "bin";
+  }
+
+  async function clearAudioCoupleFolder() {
+    const { data: files, error: listErr } = await TM.client.storage.from(BUCKET_AUDIO).list("couple", { limit: 100 });
+    if (listErr || !files?.length) return;
+    const paths = files.map((f) => `couple/${f.name}`);
+    await TM.client.storage.from(BUCKET_AUDIO).remove(paths).catch(() => {});
+  }
+
+  TM.uploadSharedMusic = async function (arrayBuffer, mime, label) {
+    await clearAudioCoupleFolder();
+    const ext = audioExtFromMime(mime);
+    const path = `couple/current.${ext}`;
+    const blob = new Blob([arrayBuffer], { type: mime || "audio/mpeg" });
+    const { error: upErr } = await TM.client.storage.from(BUCKET_AUDIO).upload(path, blob, {
+      contentType: mime || "audio/mpeg",
+      upsert: true,
+    });
+    if (upErr) throw upErr;
+    const { error: dbErr } = await TM.client.from("shared_music").upsert(
+      {
+        singleton_key: "default",
+        storage_path: path,
+        mime: mime || "audio/mpeg",
+        label: label || "自定义音乐",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "singleton_key" },
+    );
+    if (dbErr) throw dbErr;
+  };
+
+  TM.clearSharedMusic = async function () {
+    await clearAudioCoupleFolder();
+    await TM.client.from("shared_music").upsert(
+      {
+        singleton_key: "default",
+        storage_path: null,
+        mime: null,
+        label: null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "singleton_key" },
+    );
+  };
+
+  TM.detachSharedMusicListener = function () {
+    if (TM.chMusic && TM.client) {
+      TM.client.removeChannel(TM.chMusic);
+      TM.chMusic = null;
+    }
+  };
+
+  TM.subscribeSharedMusic = function (onChange) {
+    TM.detachSharedMusicListener();
+    TM.chMusic = TM.client
+      .channel(`tm-music-${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "shared_music" }, () => {
+        if (typeof onChange === "function") onChange();
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && typeof onChange === "function") onChange();
+      });
   };
 
   TM.dataUrlToBlob = async function (dataUrl) {
@@ -290,7 +385,7 @@
     const uids = new Set();
     (data || []).forEach((row) => {
       const ts = row.last_seen ? new Date(row.last_seen).getTime() : 0;
-      if (now - ts < 9000 && row.uid) uids.add(row.uid);
+      if (now - ts < 12500 && row.uid) uids.add(String(row.uid));
     });
     TM.presenceCb(uids.size);
   }
@@ -304,6 +399,18 @@
     });
   }
 
+  TM.stopPresencePolling = function () {
+    if (TM.presencePollTimer) {
+      clearInterval(TM.presencePollTimer);
+      TM.presencePollTimer = null;
+    }
+  };
+
+  /** 供定时轮询：Realtime 偶发不推送时仍能刷新在线人数 */
+  TM.pollPresencePeers = function () {
+    schedulePresenceRefresh();
+  };
+
   TM.subscribePresencePeers = function (onDistinctUidCount) {
     if (TM.chPresence && TM.client) {
       TM.client.removeChannel(TM.chPresence);
@@ -316,6 +423,8 @@
       .subscribe((status) => {
         if (status === "SUBSCRIBED") schedulePresenceRefresh();
       });
+    TM.stopPresencePolling();
+    TM.presencePollTimer = setInterval(() => schedulePresenceRefresh(), 3200);
   };
 
   TM.stopPresenceHeartbeat = function () {
@@ -335,15 +444,21 @@
       const user = session?.user;
       if (!user) return;
       TM.sessionPresenceId = `p_${user.id}_${Math.random().toString(36).slice(2, 11)}`;
-      const beat = () =>
-        TM.client.from("presence").upsert(
-          {
-            id: TM.sessionPresenceId,
-            uid: user.id,
-            last_seen: new Date().toISOString(),
-          },
-          { onConflict: "id" },
-        );
+      const beat = () => {
+        TM.client
+          .from("presence")
+          .upsert(
+            {
+              id: TM.sessionPresenceId,
+              uid: user.id,
+              last_seen: new Date().toISOString(),
+            },
+            { onConflict: "id" },
+          )
+          .then(({ error }) => {
+            if (error) console.error("presence heartbeat", error);
+          });
+      };
       beat();
       TM.presenceInterval = setInterval(beat, 2500);
     });
@@ -352,6 +467,7 @@
   TM.detachSenseListeners = function () {
     TM.chatCb = null;
     TM.presenceCb = null;
+    TM.stopPresencePolling();
     TM.stopPresenceHeartbeat();
     if (TM.chChat && TM.client) {
       TM.client.removeChannel(TM.chChat);
@@ -366,6 +482,7 @@
   TM.detachAllCloudListeners = function () {
     TM.detachAlbumListener();
     TM.detachSenseListeners();
+    TM.detachSharedMusicListener();
   };
 
   window.tmCloud = TM;

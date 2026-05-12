@@ -112,7 +112,9 @@
               class="magic-bubble magic-bubble--music"
               id="musicBubbleBtn"
               aria-pressed="false"
-              aria-label="背景音乐开关"
+              aria-haspopup="dialog"
+              aria-controls="musicBubbleDialog"
+              aria-label="打开音乐选择"
             >
               <span class="magic-bubble__breathe" aria-hidden="true">
                 <span class="magic-bubble__body"></span>
@@ -124,10 +126,7 @@
             </button>
             <div class="bubble-caption bubble-caption--music">
               <span class="bubble-caption__title">音乐泡泡</span>
-              <span class="bubble-caption__hint" id="musicBubbleHint">轻柔配乐 · 点泡泡播放 / 暂停～</span>
-              <button type="button" class="bubble-track-next" id="musicNextBtn" aria-label="播放下一首配乐">
-                下一曲 ♪
-              </button>
+              <span class="bubble-caption__hint" id="musicBubbleHint">点泡泡选择配乐或上传本地音乐～</span>
             </div>
           </div>
 
@@ -154,7 +153,9 @@
             </div>
           </div>
         </section>
-        <p class="music-attribution">配乐致谢 Kevin MacLeod · incompetech.com（站点按要求署名）</p>
+        <p class="music-attribution" id="musicAttributionLine">
+          内置配乐致谢 Kevin MacLeod · incompetech.com（站点按要求署名）
+        </p>
       </aside>
     </div>
 
@@ -183,6 +184,36 @@
         </form>
         <button class="danger-button" id="deletePhotoButton" type="button">删除当前图片</button>
         <button class="danger-button" id="clearStorageButton" type="button">清理本地存储</button>
+      </div>
+    </dialog>
+
+    <dialog class="bubble-dialog music-picker-dialog" id="musicBubbleDialog">
+      <div class="bubble-dialog-head">
+        <h3 class="bubble-dialog-title">音乐泡泡</h3>
+        <button type="button" class="bubble-dialog-close" id="musicBubbleDialogClose" aria-label="关闭">
+          ×
+        </button>
+      </div>
+      <div class="bubble-dialog-body music-picker-body">
+        <p class="music-picker-intro">
+          选一首内置配乐，或上传本地音频（自动循环播放）。登录云端后，同一相册两人共享一首自定义配乐。
+        </p>
+        <button type="button" class="music-pull-cloud subtle-button" id="musicPullCloudBtn" hidden>
+          载入对方已上传到云端的配乐
+        </button>
+        <div class="music-picker-toolbar">
+          <button type="button" class="music-play-toggle" id="musicPlayPauseBtn">播放</button>
+          <button type="button" class="bubble-track-next" id="musicBuiltinNextBtn">内置下一曲</button>
+        </div>
+        <div class="music-track-list" id="musicTrackList" role="list"></div>
+        <label class="music-upload-row">
+          <span class="music-upload-label-text">上传我的音乐</span>
+          <input type="file" id="musicCustomFile" accept="audio/*" />
+        </label>
+        <p class="music-custom-name" id="musicCustomNameDisplay" hidden></p>
+        <button type="button" class="music-clear-custom subtle-button" id="musicClearCustomBtn" hidden>
+          改回内置配乐
+        </button>
       </div>
     </dialog>
 

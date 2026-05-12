@@ -19,6 +19,8 @@ Supabase 云端相册 — 一次性配置说明
 
 6) SQL Editor：新建查询，粘贴仓库根目录 supabase-setup.sql 全文并 Run（若提示 publication 已包含某表，删掉对应一行再执行）。
 
+   （早期已执行过旧版 SQL、现在要补上「自定义配乐多端同步」的：另运行一次 supabase-music-patch.sql 即可。）
+
 7) 部署：把填好的 supabase-config.js 与整站一起 push；两台设备用同一套 anonKey 即可实时同步。
 
-首张图上传后若 Realtime 无推送，检查 Database → Replication 是否已为 photos / sense_chat_messages / presence 启用。
+首张图上传后若 Realtime 无推送，检查 Database → Replication 是否已为 photos / sense_chat_messages / presence / shared_music 启用。

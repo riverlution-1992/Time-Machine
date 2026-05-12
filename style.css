@@ -637,9 +637,7 @@ body {
 }
 
 .dial-ticks {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
+  display: none;
 }
 
 .tick {
@@ -832,6 +830,131 @@ body {
   line-height: 1.35;
   color: rgba(18, 18, 18, 0.42);
   text-align: center;
+}
+
+.music-attribution.is-hidden {
+  display: none;
+}
+
+.music-picker-dialog.bubble-dialog {
+  width: min(94vw, 400px);
+}
+
+.music-picker-body {
+  padding: 14px 18px 18px;
+}
+
+.music-pull-cloud {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(74, 138, 220, 0.35);
+  background: rgba(230, 244, 255, 0.65);
+  cursor: pointer;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.music-pull-cloud:hover {
+  background: rgba(210, 236, 255, 0.95);
+}
+
+.music-picker-intro {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.music-picker-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.music-play-toggle {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
+  font-family: "ZCOOL KuaiLe", "PingFang SC", sans-serif;
+  font-size: 13px;
+  background: linear-gradient(135deg, rgba(186, 230, 255, 0.95), rgba(200, 210, 255, 0.92));
+  color: #1c1428;
+}
+
+.music-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.music-track-option {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(18, 18, 18, 0.12);
+  background: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.music-track-option:hover {
+  border-color: rgba(74, 138, 220, 0.35);
+}
+
+.music-track-option.is-active {
+  border-color: rgba(74, 138, 220, 0.55);
+  background: rgba(230, 244, 255, 0.9);
+}
+
+.music-upload-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.music-upload-row input[type="file"] {
+  font-size: 12px;
+  max-width: 100%;
+}
+
+.music-upload-label-text {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.music-custom-name {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.music-clear-custom.subtle-button {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(18, 18, 18, 0.22);
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.music-clear-custom.subtle-button:hover {
+  background: rgba(230, 244, 255, 0.85);
 }
 
 .magic-bubble {

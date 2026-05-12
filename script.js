@@ -8,6 +8,11 @@ const IMAGE_DB_VERSION = 1;
 const PRESENCE_KEY = "tmPresenceClientsV1";
 const CHAT_KEY = "tmSenseChatV1";
 const BGM_PREF_KEY = "tmBgmEnabledV1";
+const BGM_SOURCE_KEY = "tmBgmSourceV1";
+const BGM_CUSTOM_LABEL_KEY = "tmBgmCustomLabelV1";
+const BGM_DB_NAME = "timeMachineBgm";
+const BGM_DB_VERSION = 1;
+const BGM_CUSTOM_STORE = "custom";
 const PARTNER_BELL_TS_KEY = "tmPartnerBellTs";
 const PRESENCE_TTL_MS = 5200;
 const SESSION_AUTH_KEY = "tmSessionAuthV1";
@@ -171,7 +176,16 @@ const introLoginForm = document.getElementById("introLoginForm");
 const introUser = document.getElementById("introUser");
 const introPass = document.getElementById("introPass");
 const introLoginError = document.getElementById("introLoginError");
-const musicNextBtn = document.getElementById("musicNextBtn");
+const musicBubbleDialog = document.getElementById("musicBubbleDialog");
+const musicBubbleDialogClose = document.getElementById("musicBubbleDialogClose");
+const musicPlayPauseBtn = document.getElementById("musicPlayPauseBtn");
+const musicBuiltinNextBtn = document.getElementById("musicBuiltinNextBtn");
+const musicTrackList = document.getElementById("musicTrackList");
+const musicCustomFile = document.getElementById("musicCustomFile");
+const musicCustomNameDisplay = document.getElementById("musicCustomNameDisplay");
+const musicClearCustomBtn = document.getElementById("musicClearCustomBtn");
+const musicPullCloudBtn = document.getElementById("musicPullCloudBtn");
+const musicAttributionLine = document.getElementById("musicAttributionLine");
 
 const useCloudSync = typeof tmCloud !== "undefined" && tmCloud.boot();
 
@@ -200,6 +214,7 @@ let cloudSenseMessages = [];
 
 const audioState = {
   ctx: null,
+  customObjectUrl: null,
 };
 
 initApp();
@@ -221,6 +236,205 @@ function applyBgmTrackSource(index) {
   bgmAudio.pause();
   bgmAudio.src = track.src;
   bgmAudio.load();
+}
+
+function revokeCustomBgmUrl() {
+  if (audioState.customObjectUrl) {
+    URL.revokeObjectURL(audioState.customObjectUrl);
+    audioState.customObjectUrl = null;
+  }
+}
+
+function getBgmSourceMode() {
+  return localStorage.getItem(BGM_SOURCE_KEY) === "custom" ? "custom" : "builtin";
+}
+
+function openBgmDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(BGM_DB_NAME, BGM_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(BGM_CUSTOM_STORE)) {
+        db.createObjectStore(BGM_CUSTOM_STORE, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadCustomBgmRecord() {
+  try {
+    const db = await openBgmDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(BGM_CUSTOM_STORE, "readonly");
+      const getReq = tx.objectStore(BGM_CUSTOM_STORE).get("bgm");
+      getReq.onsuccess = () => {
+        db.close();
+        resolve(getReq.result || null);
+      };
+      getReq.onerror = () => reject(getReq.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function saveCustomBgmRecord(file) {
+  const db = await openBgmDb();
+  const buffer = await file.arrayBuffer();
+  const mime = file.type || "audio/mpeg";
+  const name = file.name;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(BGM_CUSTOM_STORE, "readwrite");
+    tx.objectStore(BGM_CUSTOM_STORE).put({
+      id: "bgm",
+      buffer,
+      mime,
+      name,
+    });
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => reject(tx.error);
+  });
+  localStorage.setItem(BGM_CUSTOM_LABEL_KEY, name);
+  localStorage.setItem(BGM_SOURCE_KEY, "custom");
+  return { buffer, mime, name };
+}
+
+async function clearCustomBgmRecord() {
+  try {
+    const db = await openBgmDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(BGM_CUSTOM_STORE, "readwrite");
+      tx.objectStore(BGM_CUSTOM_STORE).delete("bgm");
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+  localStorage.removeItem(BGM_CUSTOM_LABEL_KEY);
+  localStorage.setItem(BGM_SOURCE_KEY, "builtin");
+}
+
+async function applyActiveBgmSource() {
+  const mode = getBgmSourceMode();
+  revokeCustomBgmUrl();
+  bgmAudio.pause();
+  if (mode === "custom") {
+    if (useCloudSync && tmCloud.enabled && typeof tmCloud.fetchSharedMusicPrefs === "function") {
+      try {
+        const prefs = await tmCloud.fetchSharedMusicPrefs();
+        if (prefs && prefs.storage_path && String(prefs.storage_path).trim()) {
+          const url = await tmCloud.getMusicDownloadURL(String(prefs.storage_path).trim());
+          bgmAudio.src = url;
+          bgmAudio.load();
+          if (prefs.label) localStorage.setItem(BGM_CUSTOM_LABEL_KEY, prefs.label);
+          return;
+        }
+      } catch (err) {
+        console.warn("云端配乐不可用，尝试本机缓存", err);
+      }
+    }
+    const rec = await loadCustomBgmRecord();
+    if (!rec || !rec.buffer) {
+      localStorage.setItem(BGM_SOURCE_KEY, "builtin");
+      applyBgmTrackSource(getBgmTrackIndex());
+      return;
+    }
+    const blob = new Blob([rec.buffer], { type: rec.mime || "audio/mpeg" });
+    audioState.customObjectUrl = URL.createObjectURL(blob);
+    bgmAudio.src = audioState.customObjectUrl;
+    bgmAudio.load();
+    return;
+  }
+  applyBgmTrackSource(getBgmTrackIndex());
+}
+
+function getActiveBgmLabel() {
+  if (getBgmSourceMode() === "custom") {
+    return localStorage.getItem(BGM_CUSTOM_LABEL_KEY) || "自定义音乐";
+  }
+  return BGM_TRACKS[getBgmTrackIndex()].label;
+}
+
+function updateMusicAttributionVisibility() {
+  if (!musicAttributionLine) return;
+  musicAttributionLine.classList.toggle("is-hidden", getBgmSourceMode() === "custom");
+}
+
+function renderMusicTrackOptions() {
+  if (!musicTrackList) return;
+  musicTrackList.innerHTML = "";
+  const mode = getBgmSourceMode();
+  const idx = getBgmTrackIndex();
+  BGM_TRACKS.forEach((track, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "music-track-option";
+    btn.setAttribute("role", "listitem");
+    btn.textContent = track.label;
+    if (mode === "builtin" && i === idx) btn.classList.add("is-active");
+    btn.addEventListener("click", async () => {
+      localStorage.setItem(BGM_SOURCE_KEY, "builtin");
+      setBgmTrackIndex(i);
+      await applyActiveBgmSource();
+      syncMusicBubbleUi();
+      renderMusicTrackOptions();
+      updateMusicPickerPlayLabel();
+      if (localStorage.getItem(BGM_PREF_KEY) === "1") bgmAudio.play().catch(() => {});
+    });
+    musicTrackList.appendChild(btn);
+  });
+}
+
+function updateMusicPickerPlayLabel() {
+  if (!musicPlayPauseBtn) return;
+  const on = localStorage.getItem(BGM_PREF_KEY) === "1";
+  musicPlayPauseBtn.textContent = on ? "暂停" : "播放";
+}
+
+function syncMusicCustomUi() {
+  const mode = getBgmSourceMode();
+  if (musicClearCustomBtn) musicClearCustomBtn.hidden = mode !== "custom";
+  if (musicCustomNameDisplay) {
+    if (mode === "custom") {
+      musicCustomNameDisplay.hidden = false;
+      const cloudHint = useCloudSync && tmCloud.enabled ? " · 已与云端同步" : "";
+      musicCustomNameDisplay.textContent = `当前自定义：${localStorage.getItem(BGM_CUSTOM_LABEL_KEY) || "本地文件"}${cloudHint}`;
+    } else {
+      musicCustomNameDisplay.hidden = true;
+      musicCustomNameDisplay.textContent = "";
+    }
+  }
+}
+
+async function openMusicBubbleDialog() {
+  renderMusicTrackOptions();
+  syncMusicCustomUi();
+  updateMusicPickerPlayLabel();
+  if (musicPullCloudBtn) {
+    musicPullCloudBtn.hidden = true;
+    if (useCloudSync && tmCloud.enabled && typeof tmCloud.fetchSharedMusicPrefs === "function") {
+      try {
+        const prefs = await tmCloud.fetchSharedMusicPrefs();
+        musicPullCloudBtn.hidden = !(prefs?.storage_path && getBgmSourceMode() === "builtin");
+      } catch {
+        musicPullCloudBtn.hidden = true;
+      }
+    }
+  }
+  if (typeof musicBubbleDialog.showModal === "function") {
+    musicBubbleDialog.showModal();
+  } else {
+    musicBubbleDialog.setAttribute("open", "");
+  }
 }
 
 function cloudAuthErrorZh(err) {
@@ -286,7 +500,7 @@ async function initApp() {
   renderStickers();
   rebuildTimeline();
   updateStep(0, true);
-  applyBgmTrackSource(getBgmTrackIndex());
+  void applyActiveBgmSource();
 
   if (useCloudSync) {
     tmCloud.onAuthStateChanged((user) => {
@@ -523,12 +737,6 @@ function rebuildTimeline() {
 function buildTicks() {
   dialTicks.innerHTML = "";
   dialWrap.setAttribute("aria-valuemax", String(maxStep));
-  for (let i = 0; i <= maxStep; i += 1) {
-    const tick = document.createElement("span");
-    tick.className = `tick ${i % 2 === 0 || i === maxStep ? "major" : ""}`;
-    tick.style.transform = `translateX(-50%) rotate(${i * anglePerStep}deg)`;
-    dialTicks.appendChild(tick);
-  }
 }
 
 function buildCards() {
@@ -890,8 +1098,8 @@ function playDetentClick() {
     ensureAudioContext();
     const ctx = audioState.ctx;
     const t0 = ctx.currentTime;
-    createBubblePop(ctx, t0, 420, 1180, 0.09, 0.075);
-    createBubblePop(ctx, t0 + 0.052, 620, 1500, 0.055, 0.042);
+    createBubblePop(ctx, t0, 420, 1180, 0.09, 0.075 * 1.95);
+    createBubblePop(ctx, t0 + 0.052, 620, 1500, 0.055, 0.042 * 1.95);
   } catch {
     // 浏览器限制音频时静默失败，交互不受影响。
   }
@@ -1111,12 +1319,11 @@ async function appendSenseChatMessage(text) {
 
 function syncMusicBubbleUi() {
   const on = localStorage.getItem(BGM_PREF_KEY) === "1";
-  const track = BGM_TRACKS[getBgmTrackIndex()];
+  const label = getActiveBgmLabel();
   musicBubbleBtn.classList.toggle("is-on", on);
   musicBubbleBtn.setAttribute("aria-pressed", on ? "true" : "false");
-  musicBubbleHint.textContent = on
-    ? `播放中：${track.label}（再点泡泡暂停）`
-    : `当前：${track.label} · 点泡泡播放 / 暂停`;
+  musicBubbleHint.textContent = on ? `播放中：${label}` : `当前：${label} · 点泡泡选曲或上传`;
+  updateMusicAttributionVisibility();
 }
 
 function initBubblesPresenceMusicChat() {
@@ -1129,9 +1336,11 @@ function initBubblesPresenceMusicChat() {
 
   syncMusicBubbleUi();
   bgmAudio.volume = 0.32;
-  if (localStorage.getItem(BGM_PREF_KEY) === "1") {
-    bgmAudio.play().catch(() => {});
-  }
+  void applyActiveBgmSource().then(() => {
+    if (localStorage.getItem(BGM_PREF_KEY) === "1") {
+      bgmAudio.play().catch(() => {});
+    }
+  });
 
   photoBubbleBtn.addEventListener("click", () => {
     if (typeof photoBubbleDialog.showModal === "function") {
@@ -1147,30 +1356,107 @@ function initBubblesPresenceMusicChat() {
 
   musicBubbleBtn.addEventListener("click", () => {
     ensureAudioContext();
+    void openMusicBubbleDialog();
+  });
+  musicBubbleDialogClose.addEventListener("click", () => musicBubbleDialog.close());
+  musicBubbleDialog.addEventListener("click", (ev) => {
+    if (ev.target === musicBubbleDialog) musicBubbleDialog.close();
+  });
+
+  musicPlayPauseBtn.addEventListener("click", () => {
+    ensureAudioContext();
     const nextOn = localStorage.getItem(BGM_PREF_KEY) !== "1";
     localStorage.setItem(BGM_PREF_KEY, nextOn ? "1" : "0");
     syncMusicBubbleUi();
+    updateMusicPickerPlayLabel();
     if (nextOn) {
-      bgmAudio
-        .play()
-        .catch(() =>
-          window.alert("暂时无法播放配乐：请检查浏览器是否静音，或稍后在交互后再试。"),
-        );
+      bgmAudio.play().catch(() =>
+        window.alert("暂时无法播放：请检查浏览器是否静音，或换一首曲目。"),
+      );
     } else {
       bgmAudio.pause();
     }
   });
 
-  musicNextBtn.addEventListener("click", (ev) => {
-    ev.stopPropagation();
+  musicBuiltinNextBtn.addEventListener("click", async () => {
+    ensureAudioContext();
+    localStorage.setItem(BGM_SOURCE_KEY, "builtin");
     const next = getBgmTrackIndex() + 1;
     setBgmTrackIndex(next);
-    applyBgmTrackSource(next);
+    await applyActiveBgmSource();
     syncMusicBubbleUi();
+    renderMusicTrackOptions();
+    syncMusicCustomUi();
     if (localStorage.getItem(BGM_PREF_KEY) === "1") {
-      bgmAudio.play().catch(() =>
-        window.alert("切换曲目失败：请稍后再试或检查网络。"),
-      );
+      bgmAudio.play().catch(() => {});
+    }
+  });
+
+  musicCustomFile.addEventListener("change", async () => {
+    const file = musicCustomFile.files?.[0];
+    musicCustomFile.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("audio/")) {
+      window.alert("请选择音频文件。");
+      return;
+    }
+    try {
+      ensureAudioContext();
+      const meta = await saveCustomBgmRecord(file);
+      if (useCloudSync && tmCloud.enabled && typeof tmCloud.uploadSharedMusic === "function") {
+        try {
+          await tmCloud.uploadSharedMusic(meta.buffer, meta.mime, meta.name);
+        } catch (cloudErr) {
+          console.error(cloudErr);
+          window.alert(
+            `音乐已保存在本机，但上传到云端失败：${cloudErr.message || cloudErr}。对方设备可能听不到这首；请稍后再试或检查 Storage 权限。`,
+          );
+        }
+      }
+      await applyActiveBgmSource();
+      localStorage.setItem(BGM_PREF_KEY, "1");
+      syncMusicBubbleUi();
+      renderMusicTrackOptions();
+      syncMusicCustomUi();
+      updateMusicPickerPlayLabel();
+      await bgmAudio.play().catch(() => {});
+    } catch (e) {
+      console.error(e);
+      window.alert("读取音频失败：文件可能过大或格式不支持，请换小一点的 mp3/m4a 再试。");
+    }
+  });
+
+  musicClearCustomBtn.addEventListener("click", async () => {
+    if (useCloudSync && tmCloud.enabled && typeof tmCloud.clearSharedMusic === "function") {
+      try {
+        await tmCloud.clearSharedMusic();
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    revokeCustomBgmUrl();
+    await clearCustomBgmRecord().catch(() => {});
+    await applyActiveBgmSource();
+    syncMusicBubbleUi();
+    renderMusicTrackOptions();
+    syncMusicCustomUi();
+    updateMusicPickerPlayLabel();
+    if (localStorage.getItem(BGM_PREF_KEY) === "1") {
+      bgmAudio.play().catch(() => {});
+    }
+  });
+
+  musicPullCloudBtn?.addEventListener("click", async () => {
+    ensureAudioContext();
+    localStorage.setItem(BGM_SOURCE_KEY, "custom");
+    await applyActiveBgmSource();
+    if (musicPullCloudBtn) musicPullCloudBtn.hidden = true;
+    syncMusicBubbleUi();
+    renderMusicTrackOptions();
+    syncMusicCustomUi();
+    updateMusicPickerPlayLabel();
+    if (localStorage.getItem(BGM_PREF_KEY) === "1") {
+      bgmAudio.play().catch(() => {});
     }
   });
 
@@ -1206,6 +1492,19 @@ function initBubblesPresenceMusicChat() {
       evaluateCloudPresence(n);
     });
     tmCloud.startPresenceHeartbeat();
+    tmCloud.subscribeSharedMusic(async () => {
+      if (getBgmSourceMode() !== "custom") return;
+      await applyActiveBgmSource();
+      syncMusicBubbleUi();
+      if (musicBubbleDialog.open) {
+        renderMusicTrackOptions();
+        syncMusicCustomUi();
+        updateMusicPickerPlayLabel();
+      }
+      if (localStorage.getItem(BGM_PREF_KEY) === "1") {
+        bgmAudio.play().catch(() => {});
+      }
+    });
   } else {
     try {
       presenceBc = new BroadcastChannel("tm-presence");
@@ -1499,12 +1798,16 @@ clearStorageButton.addEventListener("click", async () => {
     BGM_PREF_KEY,
     PARTNER_BELL_TS_KEY,
     BGM_TRACK_IDX_KEY,
+    BGM_SOURCE_KEY,
+    BGM_CUSTOM_LABEL_KEY,
     "timeMachineArchiveV1",
     "timeMachineCommentsV1",
     "timeMachineStickersV1",
     "timeMachinePlacedStickersV1",
   ].forEach((key) => localStorage.removeItem(key));
   await clearImageDb();
+  revokeCustomBgmUrl();
+  await clearCustomBgmRecord().catch(() => {});
 
   timeline = [...seedTimeline];
   commentsByPhoto = {};
@@ -1516,7 +1819,7 @@ clearStorageButton.addEventListener("click", async () => {
   updateStep(0, true);
   syncMusicBubbleUi();
   bgmAudio.pause();
-  applyBgmTrackSource(getBgmTrackIndex());
+  await applyActiveBgmSource();
   touchPresence();
   evaluatePresence();
   window.alert("已清理本地存储。现在可以重新上传图片。");
