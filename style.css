@@ -318,7 +318,7 @@ body {
     radial-gradient(circle at 78% 86%, rgba(229, 245, 236, 0.36), transparent 36%);
 }
 
-.stage > *:not(.stage-photo-bg) {
+.stage > *:not(.stage-photo-bg):not(.season-fx) {
   position: relative;
   z-index: 1;
 }
@@ -1630,5 +1630,105 @@ button:disabled {
     height: auto;
     margin: 64px auto 24px;
     grid-template-columns: 1fr;
+  }
+}
+
+/* --- Season ambient FX（像素块点缀，随当前照片的春夏秋冬切换）--- */
+.season-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  /* 粒子会从边缘飘入；hidden 会把起点裁掉导致长时间「什么都看不见」 */
+  overflow: visible;
+}
+
+.season-fx:not(.season-fx--active) {
+  visibility: hidden;
+}
+
+.season-fx--active {
+  visibility: visible;
+  /* 必须在相片墙之上，否则整块磨砂相册会把粒子盖在下面看不见 */
+  z-index: 12;
+}
+
+.seasonfx-particle {
+  position: absolute;
+  left: var(--sf-x);
+  opacity: 0;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-delay: var(--sf-delay);
+  animation-duration: var(--sf-dur, 20s);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.12));
+}
+
+.seasonfx-particle > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  /* 已是带 Alpha 的栅格图：平滑缩放比像素硬化更适合去白底后的柔边 */
+  image-rendering: auto;
+}
+
+/* 自下而上：春 / 夏（精灵单元格约 512×279；尺寸约为放大前的 50%） */
+.seasonfx-particle--spring,
+.seasonfx-particle--summer {
+  bottom: var(--sf-bottom-start, 8vh);
+  top: auto;
+  height: 57px;
+  width: min(calc(57px * 512 / 279), min(32vw, 126px));
+  animation-name: sfx-season-rise;
+}
+
+@keyframes sfx-season-rise {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(var(--sf-r));
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.62;
+  }
+  100% {
+    transform: translate3d(var(--sf-dx, -22vw), var(--sf-dy, -118vh), 0)
+      rotate(calc(var(--sf-r) + 160deg));
+    opacity: 0.38;
+  }
+}
+
+/* 自上而下：秋 / 冬 */
+.seasonfx-particle--autumn,
+.seasonfx-particle--winter {
+  top: var(--sf-y-start, -4vh);
+  bottom: auto;
+  height: 57px;
+  width: min(calc(57px * 512 / 279), min(32vw, 126px));
+  animation-name: sfx-season-fall;
+}
+
+@keyframes sfx-season-fall {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(var(--sf-r));
+    opacity: 0;
+  }
+  11% {
+    opacity: 0.62;
+  }
+  100% {
+    transform: translate3d(var(--sf-dx, -14vw), var(--sf-dy, 118vh), 0)
+      rotate(calc(var(--sf-r) + 240deg));
+    opacity: 0.36;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 不再整块关掉，否则用户开启「减弱动态效果」时误以为特效坏了 */
+  .seasonfx-particle {
+    animation: none !important;
+    opacity: 0.48 !important;
+    transform: none !important;
   }
 }

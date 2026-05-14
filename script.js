@@ -32,9 +32,9 @@ const anglePerStep = (360 / PHOTOS_PER_REVOLUTION / 2);
 const BGM_TRACKS = [
   { src: "./assets/bgm.mp3", label: "流光轻声 · 一" },
   { src: "./assets/bgm2.mp3", label: "迷雾钢琴 · 二" },
-  { src: "./assets/bgm3.mp3", label: "浮城缓拍 · 三" },
-  { src: "./assets/bgm4.mp3", label: "冰河漫步 · 四" },
-  { src: "./assets/bgm5.mp3", label: "安然旋律 · 五" },
+  { src: "./assets/bgm3.mp3", label: "静谧絮语 · 三" },
+  { src: "./assets/bgm4.mp3", label: "崭新晨光 · 四" },
+  { src: "./assets/bgm5.mp3", label: "梦回柔和 · 五" },
 ];
 
 const defaultStickers = [
@@ -130,10 +130,57 @@ const seasonPalettes = {
   winter: ["#f1f3f5", "#e9edf0"],
 };
 
+function inferSeasonFromDate(dateStr) {
+  const m = /^(\d{4})[-/](\d{1,2})/.exec(String(dateStr || "").trim());
+  if (!m) return null;
+  const month = Number(m[2]);
+  if (!Number.isFinite(month) || month < 1 || month > 12) return null;
+  if (month >= 3 && month <= 5) return "spring";
+  if (month >= 6 && month <= 8) return "summer";
+  if (month >= 9 && month <= 11) return "autumn";
+  return "winter";
+}
+
+/** 云端 season 常为空或非英文；特效与背景渐变色统一用此键 */
+function normalizeSeasonKey(entry) {
+  const raw = String(entry?.season ?? "").trim().toLowerCase();
+  const cn = { 春: "spring", 夏: "summer", 秋: "autumn", 冬: "winter" };
+  if (cn[raw]) return cn[raw];
+  if (raw === "fall") return "autumn";
+  if (raw in seasonPalettes) return raw;
+  const inferred = inferSeasonFromDate(entry?.date);
+  if (inferred) return inferred;
+  return "spring";
+}
+
+/** 四季贴图：始终相对「当前页的 script.js」所在目录解析，避免预览/子路径下 location 与静态根不一致导致 404 裂图 */
+function seasonFxSpriteUrl(filename) {
+  const scripts = [...document.querySelectorAll("script[src]")];
+  for (let i = scripts.length - 1; i >= 0; i--) {
+    try {
+      const abs = new URL(scripts[i].getAttribute("src") || "", window.location.href).href;
+      const path = new URL(abs).pathname;
+      if (!/\/script\.js$/i.test(path)) continue;
+      const basePath = path.replace(/\/[^/]+$/, "");
+      return `${window.location.origin}${basePath}/assets/seasonfx/${filename}`;
+    } catch {
+      /* continue */
+    }
+  }
+
+  let dir = window.location.pathname || "/";
+  if (!dir.endsWith("/")) {
+    const leaf = dir.split("/").pop() || "";
+    dir = /\.[^/.]+$/.test(leaf) ? dir.replace(/\/[^/]+$/, "") : `${dir}/`;
+  }
+  return `${window.location.origin}${dir}assets/seasonfx/${filename}`.replace(/([^:])\/{2,}/g, "$1/");
+}
+
 const app = document.getElementById("app");
 const introLoader = document.getElementById("introLoader");
 const photoWall = document.getElementById("photoWall");
 const stagePhotoBg = document.getElementById("stagePhotoBg");
+const seasonFxEl = document.getElementById("seasonFx");
 const dial = document.getElementById("dial");
 const dialPointer = document.querySelector(".dial-pointer");
 const dialWrap = document.getElementById("dialWrap");
@@ -726,6 +773,81 @@ function getActiveEntry() {
   return timeline[currentStep / 2] || null;
 }
 
+/** 当前照片的四季像素点缀（轻量，可随时关掉再上線） */
+function syncSeasonFxOverlay() {
+  if (!seasonFxEl) return;
+  seasonFxEl.innerHTML = "";
+  seasonFxEl.className = "season-fx";
+
+  const entry = getActiveEntry();
+  if (!entry) return;
+
+  const s = normalizeSeasonKey(entry);
+
+  const SPRITES = {
+    spring: "spring-leaf.png",
+    summer: "summer-bubble.png",
+    autumn: "autumn-leaf.png",
+    winter: "winter-snowflake.png",
+  };
+
+  seasonFxEl.classList.add("season-fx--active", `season-fx--${s}`);
+
+  /** 同时出现的粒子不超过 10；动画时长 × (1/0.6) ≈ 整体节奏放慢到 60% */
+  const MAX_SEASON_PARTICLES = 6;
+  const n = MAX_SEASON_PARTICLES;
+  const speedStretch = 1 / 0.6;
+
+  const bases = {
+    spring: "seasonfx-particle seasonfx-particle--spring",
+    summer: "seasonfx-particle seasonfx-particle--summer",
+    autumn: "seasonfx-particle seasonfx-particle--autumn",
+    winter: "seasonfx-particle seasonfx-particle--winter",
+  };
+  const cls = bases[s];
+  if (!cls) return;
+
+  const rises = s === "spring" || s === "summer";
+
+  for (let i = 0; i < n; i += 1) {
+    const piece = document.createElement("span");
+    piece.className = cls;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    img.decoding = "async";
+    img.src = seasonFxSpriteUrl(SPRITES[s]);
+    piece.appendChild(img);
+
+    const leftPct = 1 + ((i * 83 + 29 * (s.length + 1)) % 97);
+    const delay = (i * 1.55 + (s === "winter" ? 0.35 : 0)).toFixed(2);
+    const dur = ((13 + (i % 7) + (s === "summer" ? 1.2 : 0)) * speedStretch).toFixed(2);
+    const dx = `${-44 + ((i * 67 + 13) % 89)}vw`;
+    const r = `${(i * 41 + (s === "autumn" ? 17 : 0)) % 360}deg`;
+
+    piece.style.setProperty("--sf-delay", `${delay}s`);
+    piece.style.setProperty("--sf-dur", `${dur}s`);
+    piece.style.setProperty("--sf-x", `${leftPct}%`);
+    piece.style.setProperty("--sf-dx", dx);
+    piece.style.setProperty("--sf-r", r);
+
+    if (rises) {
+      /* 起点不要太低，避免长时间落在 .stage / overlay 裁切区外看不见 */
+      const bottomVh = 2 + ((i * 47 + 11) % 26);
+      piece.style.setProperty("--sf-bottom-start", `${bottomVh}vh`);
+      piece.style.setProperty("--sf-dy", `${-(98 + (i * 19 % 38))}vh`);
+    } else {
+      const topVh = -4 + ((i * 51 + 7) % 18);
+      piece.style.setProperty("--sf-y-start", `${topVh}vh`);
+      piece.style.setProperty("--sf-dy", `${92 + (i * 13 % 42)}vh`);
+      const sway = `${-36 + ((i * 59 + 23) % 73)}vw`;
+      piece.style.setProperty("--sf-dx", sway);
+    }
+
+    seasonFxEl.appendChild(piece);
+  }
+}
+
 function rebuildTimeline() {
   maxStep = getMaxStep();
   currentStep = Math.min(currentStep, maxStep);
@@ -858,10 +980,12 @@ function renderScene() {
       deletePhotoButton.disabled = true;
       stagePhotoBg.style.opacity = "0.34";
       renderComments();
+      syncSeasonFxOverlay();
       return;
     }
 
-    const palette = seasonPalettes[entry.season];
+    const seasonKey = normalizeSeasonKey(entry);
+    const palette = seasonPalettes[seasonKey] || seasonPalettes.winter;
     document.documentElement.style.setProperty("--bg-a", palette[0]);
     document.documentElement.style.setProperty("--bg-b", palette[1]);
 
@@ -881,6 +1005,7 @@ function renderScene() {
   }
 
   renderComments();
+  syncSeasonFxOverlay();
 }
 
 function renderComments() {
@@ -1098,8 +1223,9 @@ function playDetentClick() {
     ensureAudioContext();
     const ctx = audioState.ctx;
     const t0 = ctx.currentTime;
-    createBubblePop(ctx, t0, 420, 1180, 0.09, 0.075 * 1.95);
-    createBubblePop(ctx, t0 + 0.052, 620, 1500, 0.055, 0.042 * 1.95);
+    const vMul = 1.95 * 2;
+    createBubblePop(ctx, t0, 420, 1180, 0.09, 0.075 * vMul);
+    createBubblePop(ctx, t0 + 0.052, 620, 1500, 0.055, 0.042 * vMul);
   } catch {
     // 浏览器限制音频时静默失败，交互不受影响。
   }
